@@ -10,6 +10,10 @@ Load new or changed files into SQLite (what the scheduled task runs):
 
     replay-buffer-ingest                      # all views
     replay-buffer-ingest --view cash --force  # re-read every cash file
+
+Dashboard (needs the gui extra):
+
+    replay-buffer-gui
 """
 
 from __future__ import annotations
@@ -103,6 +107,19 @@ def ingest_main(argv: list[str] | None = None) -> None:
         f"{summary.hands_new} new hands -> {db_path}"
     )
     sys.exit(1 if summary.failed else 0)
+
+
+def gui_main(argv: list[str] | None = None) -> None:
+    """Start the Streamlit dashboard (needs the ``gui`` extra). Extra args go to Streamlit."""
+    import subprocess
+
+    app = Path(__file__).resolve().parent / "app.py"
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
+           "--browser.gatherUsageStats", "false", "--server.address", "localhost", "--client.toolbarMode", "minimal",
+           "--theme.light.primaryColor", "#2a78d6", "--theme.dark.primaryColor", "#3987e5",
+           *(argv if argv is not None else sys.argv[1:])]  # fmt: skip
+    print("replay-buffer dashboard: http://localhost:8501  (Ctrl+C to stop)")
+    sys.exit(subprocess.call(cmd))
 
 
 def _setup_logging(level: int) -> None:

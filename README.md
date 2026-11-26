@@ -7,7 +7,7 @@ Parses PokerStars on FanDuel (iPoker XML) hand histories into a SQLite database,
 ```bash
 conda env create -f environment.yml
 conda activate replay-buffer
-uv pip install -e ".[dev]"
+uv pip install -e ".[gui,dev]"
 pre-commit install
 ```
 
@@ -26,6 +26,18 @@ sqlite3 data/hands.sqlite "select position, count(*), sum(net)/100.0 from hero_h
 ```
 
 Where the files live, which subfolder each view reads, and where the database goes are set in `configs/sources.toml`.
+
+## Dashboard
+
+```bash
+replay-buffer-gui   # http://localhost:8501
+```
+
+A local Streamlit app that only reads the database. It has three pages:
+
+- **Overview** (`/`): headline stats, winnings over time (all hands, showdown, non-showdown), and results by position and by stake.
+- **Hands** (`/hands`): a hand list you can filter. Click a row to replay that hand: step through the actions and watch the board, pot and stacks change. To link straight to a hand, use `/hands?hand=<gamecode>`.
+- **Sessions** (`/sessions`): results for each table session.
 
 ## Schedule (Windows)
 
@@ -46,4 +58,5 @@ powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Remove  # rem
 - `replay_buffer/replay.py`: walks the actions to get chips added, street totals, all-ins and the uncalled bet that was returned.
 - `replay_buffer/derive.py`: positions, net, showdown, VPIP/PFR/3-bet.
 - `replay_buffer/validate.py`: consistency checks (pot totals, stack continuity, session totals).
+- `replay_buffer/stats.py`, `replay_buffer/app.py`: queries as DataFrames, and the Streamlit dashboard.
 - `replay_buffer/db.py`, `replay_buffer/ingest.py`: schema, plus a loader that reads only changed files and can be re-run safely. One transaction per file; a file that fails is logged and nothing from it is written.
