@@ -4,6 +4,7 @@
 hero = "offpolicy"
 history_root = "/mnt/c/Users/jason/AppData/Local/PokerStars on FanDuel CA/data/offpolicy/History/Data"
 timezone = "America/Toronto"   # <startdate> values are local time
+db = "data/hands.sqlite"       # relative paths are from the repo root
 
 [views.cash]
 subdir = "Tables"

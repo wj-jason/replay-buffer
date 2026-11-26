@@ -12,6 +12,7 @@ dependencies = []
 
 [project.scripts]
 replay-buffer-check = "replay_buffer.cli:check_main"
+replay-buffer-ingest = "replay_buffer.cli:ingest_main"
 
 [project.optional-dependencies]
 dev = [

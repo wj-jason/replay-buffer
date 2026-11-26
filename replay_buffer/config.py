@@ -6,7 +6,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "sources.toml"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = REPO_ROOT / "configs" / "sources.toml"
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class Sources:
     history_root: Path
     timezone: str
     views: dict[str, str]  # view name -> subfolder of history_root
+    db: Path
 
     def folder(self, view: str) -> Path:
         if view not in self.views:
@@ -40,4 +42,5 @@ def load_sources(path: str | Path = DEFAULT_CONFIG) -> Sources:
         history_root=Path(data["history_root"]),
         timezone=data.get("timezone", "America/Toronto"),
         views=views,
+        db=REPO_ROOT / data.get("db", "data/hands.sqlite"),
     )

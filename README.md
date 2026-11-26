@@ -19,7 +19,26 @@ replay-buffer-check --view tournament  # tournaments folder
 replay-buffer-check path/to/*.xml -v   # specific files, one line per hero hand
 ```
 
-Where the files live and which subfolder each view reads are set in `configs/sources.toml`.
+```bash
+replay-buffer-ingest                   # load new/changed files from all views into data/hands.sqlite
+replay-buffer-ingest --view cash --force
+sqlite3 data/hands.sqlite "select position, count(*), sum(net)/100.0 from hero_hands group by 1"
+```
+
+Where the files live, which subfolder each view reads, and where the database goes are set in `configs/sources.toml`.
+
+## Schedule (Windows)
+
+`scripts/schedule.ps1` registers a Task Scheduler job ("replay-buffer ingest") that runs `scripts/ingest.sh` in WSL every 15 minutes, with no console window. Output goes to `data/ingest.log`, and each run is also recorded in the `ingest_log` table.
+
+```bash
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1          # register / update
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Remove  # remove
+```
+
+## Database
+
+`replay_buffer/db.py` has the full schema. Tables: `sessions`, `hands`, `hand_players`, `actions`, plus `ingested_files` and `ingest_log`. Views: `hero_hands` (one row per hand you played, with `net` and `net_bb`) and `showdowns` (opponents' shown cards). Amounts are in cents. `net = win − bet + uncalled`, because the file's `win` leaves out a returned uncalled bet.
 
 ## Layout
 
@@ -27,3 +46,4 @@ Where the files live and which subfolder each view reads are set in `configs/sou
 - `replay_buffer/replay.py`: walks the actions to get chips added, street totals, all-ins and the uncalled bet that was returned.
 - `replay_buffer/derive.py`: positions, net, showdown, VPIP/PFR/3-bet.
 - `replay_buffer/validate.py`: consistency checks (pot totals, stack continuity, session totals).
+- `replay_buffer/db.py`, `replay_buffer/ingest.py`: schema, plus a loader that reads only changed files and can be re-run safely. One transaction per file; a file that fails is logged and nothing from it is written.

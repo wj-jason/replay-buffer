@@ -1,17 +1,27 @@
-"""Command line: parse and check hand-history files without touching a database.
+"""Command line.
 
-replay-buffer-check                       # every file in the cash view
-replay-buffer-check --view tournament
-replay-buffer-check tests/fixtures/*.xml -v
+Check files without touching the database:
+
+    replay-buffer-check                       # every file in the cash view
+    replay-buffer-check --view tournament
+    replay-buffer-check tests/fixtures/*.xml -v
+
+Load new or changed files into SQLite (what the scheduled task runs):
+
+    replay-buffer-ingest                      # all views
+    replay-buffer-ingest --view cash --force  # re-read every cash file
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
 from replay_buffer.config import DEFAULT_CONFIG, load_sources
+from replay_buffer.db import connect
+from replay_buffer.ingest import ingest
 from replay_buffer.money import fmt
 from replay_buffer.parse import ParseError, parse_file
 from replay_buffer.validate import SessionResult, check_session
@@ -63,6 +73,46 @@ def _report(path: Path, result: SessionResult, verbose: bool) -> None:
             cards = " ".join(h.hand.seat_of(s.hero).hole_cards or ("??",))
             board = " ".join(h.hand.board) or "-"
             print(f"    {h.hand.gamecode}  {f.position:<4} {cards:<6} {board:<15} {fmt(f.net):>7}")
+
+
+def ingest_main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Load new or changed hand histories into SQLite.")
+    parser.add_argument(
+        "--view", action="append", help="limit to a view (repeatable; default: all)"
+    )
+    parser.add_argument("--db", type=Path, help="database file (default: from the config)")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--force", action="store_true", help="re-read files even if unchanged")
+    parser.add_argument(
+        "-q", "--quiet", action="store_true", help="only print errors and the summary"
+    )
+    args = parser.parse_args(argv)
+
+    _setup_logging(logging.WARNING if args.quiet else logging.INFO)
+    sources = load_sources(args.config)
+    views = args.view or list(sources.views)
+    db_path = args.db or sources.db
+    con = connect(db_path)
+    try:
+        summary = ingest(con, sources, views, force=args.force)
+    finally:
+        con.close()
+    print(
+        f"{len(summary.files)} files: {summary.count('ok')} loaded, "
+        f"{summary.count('unchanged')} unchanged, {summary.count('error')} failed; "
+        f"{summary.hands_new} new hands -> {db_path}"
+    )
+    sys.exit(1 if summary.failed else 0)
+
+
+def _setup_logging(level: int) -> None:
+    """Per-file progress from the ``replay_buffer`` logger to stderr."""
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+    logger = logging.getLogger("replay_buffer")
+    logger.addHandler(handler)
+    logger.setLevel(level)
+    logger.propagate = False
 
 
 if __name__ == "__main__":
