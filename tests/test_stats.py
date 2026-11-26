@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
-from pathlib import Path
 
 import pytest
 
@@ -21,7 +20,7 @@ def con(tmp_path_factory: pytest.TempPathFactory) -> sqlite3.Connection:
     (tmp / "Tables").mkdir()
     for f in (ELGAFAR, ALPHARD):
         shutil.copyfile(f, tmp / "Tables" / f.name)
-    sources = Sources("offpolicy", tmp, "America/Toronto", {"cash": "Tables"}, Path(tmp / "h.db"))
+    sources = Sources({"offpolicy": tmp}, "America/Toronto", {"cash": "Tables"}, tmp / "h.db", None)
     c = connect(sources.db)
     ingest(c, sources, ["cash"])
     return c

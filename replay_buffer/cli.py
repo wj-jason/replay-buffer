@@ -23,7 +23,7 @@ import logging
 import sys
 from pathlib import Path
 
-from replay_buffer.config import DEFAULT_CONFIG, load_sources
+from replay_buffer.config import describe, load_sources
 from replay_buffer.db import connect
 from replay_buffer.ingest import ingest
 from replay_buffer.money import fmt
@@ -35,14 +35,20 @@ def check_main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Parse and check hand-history files.")
     parser.add_argument("files", nargs="*", type=Path, help="session XML files (default: a view)")
     parser.add_argument("--view", default="cash", help="which folder to read (cash | tournament)")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--config", type=Path, help="user config file (default: see replay-buffer-config)"
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="print each hero hand")
     args = parser.parse_args(argv)
 
     sources = load_sources(args.config)
     files = args.files or sources.files(args.view)
     if not files:
-        print(f"no files in {sources.folder(args.view)}")
+        folders = sources.folders(args.view)
+        print(
+            f"no {args.view} files in: " + (", ".join(map(str, folders)) or "(no accounts found)")
+        )
+        print("run replay-buffer-config to see what was detected")
         return
 
     failed = 0
@@ -85,7 +91,9 @@ def ingest_main(argv: list[str] | None = None) -> None:
         "--view", action="append", help="limit to a view (repeatable; default: all)"
     )
     parser.add_argument("--db", type=Path, help="database file (default: from the config)")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--config", type=Path, help="user config file (default: see replay-buffer-config)"
+    )
     parser.add_argument("--force", action="store_true", help="re-read files even if unchanged")
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="only print errors and the summary"
@@ -107,6 +115,14 @@ def ingest_main(argv: list[str] | None = None) -> None:
         f"{summary.hands_new} new hands -> {db_path}"
     )
     sys.exit(1 if summary.failed else 0)
+
+
+def config_main(argv: list[str] | None = None) -> None:
+    """Print the settings in effect: user config path, timezone, database, accounts found."""
+    parser = argparse.ArgumentParser(description="Show detected settings.")
+    parser.add_argument("--config", type=Path, help="user config file")
+    args = parser.parse_args(argv)
+    print(describe(load_sources(args.config)))
 
 
 def gui_main(argv: list[str] | None = None) -> None:

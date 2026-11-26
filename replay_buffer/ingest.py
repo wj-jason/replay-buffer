@@ -54,9 +54,8 @@ def ingest(
 ) -> IngestSummary:
     summary = IngestSummary()
     for view in views:
-        folder = sources.folder(view)
-        if not folder.is_dir():
-            log.warning("%s folder not found, skipping: %s", view, folder)
+        if not any(f.is_dir() for f in sources.folders(view)):
+            log.info("no %s folder for any account, skipping", view)
             continue
         for path in sources.files(view):
             summary.files.append(ingest_file(con, path, view, sources.timezone, force))

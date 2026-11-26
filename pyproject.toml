@@ -14,6 +14,7 @@ dependencies = []
 replay-buffer-check = "replay_buffer.cli:check_main"
 replay-buffer-ingest = "replay_buffer.cli:ingest_main"
 replay-buffer-gui = "replay_buffer.cli:gui_main"
+replay-buffer-config = "replay_buffer.cli:config_main"
 
 [project.optional-dependencies]
 gui = [

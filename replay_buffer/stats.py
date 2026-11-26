@@ -12,6 +12,8 @@ from typing import Any
 
 import pandas as pd
 
+from replay_buffer.paths import local_timezone
+
 POSITION_ORDER = ("UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN", "SB", "BB")
 
 
@@ -22,8 +24,13 @@ class Filters:
     since_ts: int | None = None  # unix seconds
 
 
-def hero_hands(con: sqlite3.Connection, f: Filters | None = None) -> pd.DataFrame:
-    """One row per hand the hero played, oldest first, with ``hand_index`` 1..n."""
+def hero_hands(
+    con: sqlite3.Connection, f: Filters | None = None, tz: str | None = None
+) -> pd.DataFrame:
+    """One row per hand the hero played, oldest first, with ``hand_index`` 1..n.
+
+    ``startdate`` is shown in ``tz`` (default: this machine's timezone).
+    """
     f = f or Filters()
     where: list[str] = ["1=1"]
     params: list[object] = []
@@ -42,7 +49,9 @@ def hero_hands(con: sqlite3.Connection, f: Filters | None = None) -> pd.DataFram
         params=params,
     )
     df["hand_index"] = range(1, len(df) + 1)
-    df["startdate"] = pd.to_datetime(df["startdate"], utc=True).dt.tz_convert("America/Toronto")
+    df["startdate"] = pd.to_datetime(df["startdate"], utc=True).dt.tz_convert(
+        tz or local_timezone()
+    )
     return df
 
 

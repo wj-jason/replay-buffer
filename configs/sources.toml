@@ -1,10 +1,20 @@
-# Where the poker client writes hand histories, and which subfolder each view reads.
-# Paths are as seen from WSL. Pick a view with --view (default: cash).
+# Shipped defaults: nothing here is specific to one person or machine.
+#
+# Everything personal is detected at run time (see replay_buffer/paths.py):
+#   - accounts: every <screen name>/History/Data folder under
+#     %LOCALAPPDATA%\<client_dir>\data (from WSL: /mnt/c/Users/*/AppData/Local/...)
+#   - timezone: the machine's local timezone (hand-history timestamps are local time)
+#   - database: %LOCALAPPDATA%\replay-buffer\hands.sqlite, or ~/.local/share/replay-buffer/
+#
+# To override any of that, write a user config. `replay-buffer-config` prints where it goes
+# (~/.config/replay-buffer/config.toml on Linux, %APPDATA%\replay-buffer\config.toml on Windows):
+#
+#   screen_names = ["myname"]            # only these accounts (default: all found)
+#   history_roots = ["/path/to/History/Data"]  # skip detection, use these folders
+#   timezone = "America/Toronto"
+#   db = "/path/to/hands.sqlite"
 
-hero = "offpolicy"
-history_root = "/mnt/c/Users/jason/AppData/Local/PokerStars on FanDuel CA/data/offpolicy/History/Data"
-timezone = "America/Toronto"   # <startdate> values are local time
-db = "data/hands.sqlite"       # relative paths are from the repo root
+client_dir = "PokerStars on FanDuel CA"
 
 [views.cash]
 subdir = "Tables"

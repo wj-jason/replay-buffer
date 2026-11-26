@@ -19,11 +19,11 @@ def sources(tmp_path: Path) -> Sources:
     (root / "Tables").mkdir(parents=True)
     (root / "Tournaments").mkdir()
     return Sources(
-        hero="offpolicy",
-        history_root=root,
+        accounts={"offpolicy": root},
         timezone="America/Toronto",
         views={"cash": "Tables", "tournament": "Tournaments"},
         db=tmp_path / "hands.sqlite",
+        user_config=None,
     )
 
 
@@ -33,7 +33,7 @@ def con(sources: Sources) -> sqlite3.Connection:
 
 
 def _place(src: Path, sources: Sources, text: str | None = None) -> Path:
-    dest = sources.folder("cash") / src.name
+    dest = sources.folders("cash")[0] / src.name
     if text is None:
         shutil.copyfile(src, dest)
     else:
@@ -158,7 +158,7 @@ def test_stored_amounts_are_consistent(con: sqlite3.Connection, sources: Sources
 
 
 def test_missing_view_folder_is_skipped(con: sqlite3.Connection, sources: Sources) -> None:
-    shutil.rmtree(sources.folder("tournament"))
+    shutil.rmtree(sources.folders("tournament")[0])
     assert ingest(con, sources, ["tournament"]).files == []
 
 

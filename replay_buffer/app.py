@@ -410,9 +410,7 @@ def main() -> None:
     st.title("replay-buffer")
     last = con.execute("SELECT run_at FROM ingest_log ORDER BY id DESC LIMIT 1").fetchone()
     if last:
-        st.caption(
-            f"Last import {pd.Timestamp(last[0]).tz_convert('America/Toronto'):%b %d, %H:%M}"
-        )
+        st.caption(f"Last import {pd.Timestamp(last[0]).tz_convert(sources.timezone):%b %d, %H:%M}")
 
     f1, f2, f3, _ = st.columns([1, 1, 1, 3])
     view = f1.selectbox("Game", ["All", "Cash", "Tournament"])
@@ -427,7 +425,7 @@ def main() -> None:
         stake_bb=None if stake == "All" else int(stake),
         since_ts=int(time.time()) - days * 86400 if days else None,
     )
-    df = stats.hero_hands(con, filters)
+    df = stats.hero_hands(con, filters, tz=sources.timezone)
     if df.empty:
         st.info("No hands match these filters.")
         return

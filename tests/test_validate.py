@@ -74,8 +74,8 @@ def test_validate_raises() -> None:
 @pytest.mark.live
 def test_real_history_folder_passes() -> None:
     sources = load_sources()
-    folder = sources.folder("cash")
-    if not folder.is_dir():
-        pytest.skip(f"no hand-history folder at {folder}")
-    for path in sources.files("cash"):
+    files = sources.files("cash")
+    if not files:
+        pytest.skip("no hand histories on this machine")
+    for path in files:
         validate(parse_file(path, tz=sources.timezone))

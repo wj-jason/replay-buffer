@@ -15,8 +15,8 @@ from zoneinfo import ZoneInfo
 from replay_buffer.cards import cards
 from replay_buffer.model import Action, ActionType, Hand, Seat, Session, Street
 from replay_buffer.money import to_cents
+from replay_buffer.paths import local_timezone
 
-DEFAULT_TZ = "America/Toronto"
 _DATE_FMT = "%m-%d-%Y %H:%M:%S"
 
 # <session><general> children: the ones we store, plus known ones we skip.
@@ -34,20 +34,21 @@ class ParseError(ValueError):
     """The file is not a session we understand."""
 
 
-def parse_file(path: str | Path, tz: str = DEFAULT_TZ) -> Session:
+def parse_file(path: str | Path, tz: str | None = None) -> Session:
+    """``tz``: the timezone the client wrote ``<startdate>`` in (default: this machine's)."""
     path = Path(path)
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as e:
         raise ParseError(f"{path.name}: bad XML ({e})") from None
     try:
-        return parse_session(root, ZoneInfo(tz))
+        return parse_session(root, ZoneInfo(tz or local_timezone()))
     except ParseError as e:
         raise ParseError(f"{path.name}: {e}") from None
 
 
-def parse_string(xml: str, tz: str = DEFAULT_TZ) -> Session:
-    return parse_session(ET.fromstring(xml), ZoneInfo(tz))
+def parse_string(xml: str, tz: str | None = None) -> Session:
+    return parse_session(ET.fromstring(xml), ZoneInfo(tz or local_timezone()))
 
 
 # ------------------------------------------------------------ session

@@ -20,12 +20,27 @@ replay-buffer-check path/to/*.xml -v   # specific files, one line per hero hand
 ```
 
 ```bash
-replay-buffer-ingest                   # load new/changed files from all views into data/hands.sqlite
+replay-buffer-ingest                   # load new/changed files from all views
 replay-buffer-ingest --view cash --force
-sqlite3 data/hands.sqlite "select position, count(*), sum(net)/100.0 from hero_hands group by 1"
+replay-buffer-config                   # show what was detected
 ```
 
-Where the files live, which subfolder each view reads, and where the database goes are set in `configs/sources.toml`.
+## Configuration
+
+Nothing personal is hard-coded. At run time it finds:
+
+- **Accounts:** every `<screen name>\History\Data` folder under `%LOCALAPPDATA%\PokerStars on FanDuel CA\data\`. From WSL it looks under `/mnt/c/Users/*/AppData/Local/...`. Each file names its own hero.
+- **Timezone:** the machine's local timezone. Hand-history times are local.
+- **Database:** `~/.local/share/replay-buffer/hands.sqlite`, or `%LOCALAPPDATA%\replay-buffer\` on Windows.
+
+`configs/sources.toml` holds the shipped defaults: the client folder name and the view subfolders. To override anything, create a user config at the path `replay-buffer-config` prints (`~/.config/replay-buffer/config.toml`), or set `$REPLAY_BUFFER_CONFIG`, or pass `--config`:
+
+```toml
+screen_names = ["myname"]          # only these accounts
+history_roots = ["/path/to/History/Data"]
+timezone = "America/Toronto"
+db = "~/poker/hands.sqlite"
+```
 
 ## Dashboard
 
@@ -41,7 +56,7 @@ A local Streamlit app that only reads the database. It has three pages:
 
 ## Schedule (Windows)
 
-`scripts/schedule.ps1` registers a Task Scheduler job ("replay-buffer ingest") that runs `scripts/ingest.sh` in WSL every 15 minutes, with no console window. Output goes to `data/ingest.log`, and each run is also recorded in the `ingest_log` table.
+`scripts/schedule.ps1` registers a Task Scheduler job ("replay-buffer ingest") that runs `scripts/ingest.sh` in WSL every 15 minutes, with no console window. Output goes to `ingest.log` next to the database, and each run is also recorded in the `ingest_log` table. The script works out which WSL distro and path it lives in, and `ingest.sh` finds the `replay-buffer-ingest` command by itself: `$REPLAY_BUFFER_INGEST`, then `PATH`, then a conda env named `replay-buffer`, then `.venv`.
 
 ```bash
 powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1          # register / update
