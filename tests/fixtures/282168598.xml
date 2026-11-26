@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="utf-8"?>
+<session sessioncode="282168598">
+ <general>
+  <client_version>26.5.1.17</client_version>
+  <mode>real</mode>
+  <gametype>Holdem NL $0.05/$0.10</gametype>
+  <tablename>Alphard IV, 47271317</tablename>
+  <tablecurrency>CAD</tablecurrency>
+  <smallblind>$0.05</smallblind>
+  <bigblind>$0.10</bigblind>
+  <duration>00:07:37</duration>
+  <gamecount>7</gamecount>
+  <startdate>09-30-2026 22:16:57</startdate>
+  <currency>CAD</currency>
+  <nickname>offpolicy</nickname>
+  <bets>$5.89</bets>
+  <wins>$0</wins>
+  <chipsin>$6.69</chipsin>
+  <chipsout>$1.80</chipsout>
+  <statuspoints>0.00</statuspoints>
+  <awardpoints>0.00</awardpoints>
+  <ipoints>0.00</ipoints>
+  <tablesize>6</tablesize>
+ </general>
+ <game gamecode="2522771495">
+  <general>
+   <startdate>09-30-2026 22:16:57</startdate>
+   <players>
+    <player bet="$0.10" chips="$10.09" dealer="0" name="pokersatan00" seat="3" win="$0"/>
+    <player bet="$0.10" chips="$11.35" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0" chips="$12.35" dealer="0" name="Highvalue" seat="6" win="$0"/>
+    <player bet="$0.20" chips="$4" dealer="0" name="DJTDAWG" rakeamount="$0.02" seat="8" win="$0.38"/>
+    <player bet="$0.10" chips="$13.73" dealer="1" name="samdaman777" seat="10" win="$0"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="pokersatan00" sum="$0.05" type="1"/>
+   <action no="2" player="HoChiFette" sum="$0.10" type="2"/>
+   <action no="3" player="DJTDAWG" sum="$0.05" type="1"/>
+  </round>
+  <round no="1">
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">X X</cards>
+   <cards player="samdaman777" type="Pocket">X X</cards>
+   <action no="4" player="Highvalue" sum="$0" type="0"/>
+   <action no="5" player="DJTDAWG" sum="$0.05" type="3"/>
+   <action no="6" player="samdaman777" sum="$0.10" type="3"/>
+   <action no="7" player="pokersatan00" sum="$0.05" type="3"/>
+   <action no="8" player="HoChiFette" sum="$0" type="4"/>
+  </round>
+  <round no="2">
+   <action no="9" player="pokersatan00" sum="$0" type="4"/>
+   <action no="10" player="HoChiFette" sum="$0" type="4"/>
+   <action no="11" player="DJTDAWG" sum="$0.10" type="5"/>
+   <action no="12" player="samdaman777" sum="$0" type="0"/>
+   <action no="13" player="pokersatan00" sum="$0" type="0"/>
+   <action no="14" player="HoChiFette" sum="$0" type="0"/>
+   <cards type="Flop">S2 HQ DQ</cards>
+  </round>
+ </game>
+ <game gamecode="2522771925">
+  <general>
+   <startdate>09-30-2026 22:17:51</startdate>
+   <players>
+    <player bet="$0.10" chips="$9.99" dealer="1" name="pokersatan00" seat="3" win="$0"/>
+    <player bet="$0.05" chips="$11.25" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0.32" chips="$12.35" dealer="0" name="Highvalue" rakeamount="$0.04" seat="6" win="$0.85"/>
+    <player bet="$0.32" chips="$4.28" dealer="0" name="DJTDAWG" seat="8" win="$0"/>
+    <player bet="$0.10" chips="$13.63" dealer="0" name="samdaman777" seat="10" win="$0"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="HoChiFette" sum="$0.05" type="1"/>
+   <action no="2" player="Highvalue" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">C8 H9</cards>
+   <cards player="DJTDAWG" type="Pocket">DK DQ</cards>
+   <cards player="samdaman777" type="Pocket">X X</cards>
+   <action no="3" player="DJTDAWG" sum="$0.10" type="3"/>
+   <action no="4" player="samdaman777" sum="$0.10" type="3"/>
+   <action no="5" player="pokersatan00" sum="$0.10" type="3"/>
+   <action no="6" player="HoChiFette" sum="$0" type="0"/>
+   <action no="7" player="Highvalue" sum="$0" type="4"/>
+  </round>
+  <round no="2">
+   <action no="8" player="Highvalue" sum="$0" type="4"/>
+   <action no="9" player="DJTDAWG" sum="$0" type="4"/>
+   <action no="10" player="samdaman777" sum="$0" type="4"/>
+   <action no="11" player="pokersatan00" sum="$0" type="4"/>
+   <cards type="Flop">H4 C9 D6</cards>
+  </round>
+  <round no="3">
+   <action no="12" player="Highvalue" sum="$0.22" type="5"/>
+   <action no="13" player="DJTDAWG" sum="$0.22" type="3"/>
+   <action no="14" player="samdaman777" sum="$0" type="0"/>
+   <action no="15" player="pokersatan00" sum="$0" type="0"/>
+   <cards type="Turn">D9</cards>
+  </round>
+  <round no="4">
+   <action no="16" player="Highvalue" sum="$0" type="4"/>
+   <action no="17" player="DJTDAWG" sum="$0" type="4"/>
+   <cards type="River">H2</cards>
+  </round>
+ </game>
+ <game gamecode="2522771961">
+  <general>
+   <startdate>09-30-2026 22:19:01</startdate>
+   <players>
+    <player bet="$1.30" chips="$9.89" dealer="0" name="pokersatan00" rakeamount="$0.04" seat="3" win="$0.76"/>
+    <player bet="$0.20" chips="$11.20" dealer="1" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0.20" chips="$12.88" dealer="0" name="Highvalue" seat="6" win="$0"/>
+    <player bet="$0.20" chips="$3.96" dealer="0" name="DJTDAWG" seat="8" win="$0"/>
+    <player bet="$0" chips="$13.53" dealer="0" name="samdaman777" seat="10" win="$0"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="Highvalue" sum="$0.05" type="1"/>
+   <action no="2" player="DJTDAWG" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">X X</cards>
+   <cards player="samdaman777" type="Pocket">X X</cards>
+   <action no="3" player="samdaman777" sum="$0" type="0"/>
+   <action no="4" player="pokersatan00" sum="$0.10" type="3"/>
+   <action no="5" player="HoChiFette" sum="$0.10" type="3"/>
+   <action no="6" player="Highvalue" sum="$0.05" type="3"/>
+   <action no="7" player="DJTDAWG" sum="$0" type="4"/>
+  </round>
+  <round no="2">
+   <action no="8" player="Highvalue" sum="$0" type="4"/>
+   <action no="9" player="DJTDAWG" sum="$0.10" type="5"/>
+   <action no="10" player="pokersatan00" sum="$0.10" type="3"/>
+   <action no="11" player="HoChiFette" sum="$0.10" type="3"/>
+   <action no="12" player="Highvalue" sum="$0.10" type="3"/>
+   <cards type="Flop">D10 DJ S6</cards>
+  </round>
+  <round no="3">
+   <action no="13" player="Highvalue" sum="$0" type="4"/>
+   <action no="14" player="DJTDAWG" sum="$0" type="4"/>
+   <action no="15" player="pokersatan00" sum="$0" type="4"/>
+   <action no="16" player="HoChiFette" sum="$0" type="4"/>
+   <cards type="Turn">H4</cards>
+  </round>
+  <round no="4">
+   <action no="17" player="Highvalue" sum="$0" type="4"/>
+   <action no="18" player="DJTDAWG" sum="$0" type="4"/>
+   <action no="19" player="pokersatan00" sum="$1.10" type="5"/>
+   <action no="20" player="HoChiFette" sum="$0" type="0"/>
+   <action no="21" player="Highvalue" sum="$0" type="0"/>
+   <action no="22" player="DJTDAWG" sum="$0" type="0"/>
+   <cards type="River">C10</cards>
+  </round>
+ </game>
+ <game gamecode="2522772032">
+  <general>
+   <startdate>09-30-2026 22:21:22</startdate>
+   <players>
+    <player bet="$1" chips="$7.69" dealer="0" name="offpolicy" seat="1" win="$0"/>
+    <player bet="$0" chips="$10.45" dealer="0" name="pokersatan00" seat="3" win="$0"/>
+    <player bet="$0.20" chips="$11" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0" chips="$12.68" dealer="1" name="Highvalue" seat="6" win="$0"/>
+    <player bet="$3.76" chips="$3.76" dealer="0" name="DJTDAWG" rakeamount="$0.12" seat="8" win="$2.08"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="DJTDAWG" sum="$0.05" type="1"/>
+   <action no="2" player="offpolicy" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="offpolicy" type="Pocket">CA HQ</cards>
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">X X</cards>
+   <action no="3" player="pokersatan00" sum="$0" type="0"/>
+   <action no="4" player="HoChiFette" sum="$0.20" type="23"/>
+   <action no="5" player="Highvalue" sum="$0" type="0"/>
+   <action no="6" player="DJTDAWG" sum="$1" type="23"/>
+   <action no="7" player="offpolicy" sum="$0.90" type="3"/>
+   <action no="8" player="HoChiFette" sum="$0" type="0"/>
+  </round>
+  <round no="2">
+   <action no="9" player="DJTDAWG" sum="$2.76" type="5"/>
+   <action no="10" player="offpolicy" sum="$0" type="0"/>
+   <cards type="Flop">C7 D7 S3</cards>
+  </round>
+ </game>
+ <game gamecode="2522772322">
+  <general>
+   <startdate>09-30-2026 22:22:07</startdate>
+   <players>
+    <player bet="$0.05" chips="$6.69" dealer="0" name="offpolicy" seat="1" win="$0"/>
+    <player bet="$0.10" chips="$10.45" dealer="0" name="pokersatan00" seat="3" win="$0"/>
+    <player bet="$0" chips="$10.80" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0.50" chips="$12.68" dealer="0" name="Highvalue" seat="6" win="$0.25"/>
+    <player bet="$0" chips="$4.84" dealer="1" name="DJTDAWG" seat="8" win="$0"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="offpolicy" sum="$0.05" type="1"/>
+   <action no="2" player="pokersatan00" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="offpolicy" type="Pocket">C6 HK</cards>
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">X X</cards>
+   <action no="3" player="HoChiFette" sum="$0" type="0"/>
+   <action no="4" player="Highvalue" sum="$0.50" type="23"/>
+   <action no="5" player="DJTDAWG" sum="$0" type="0"/>
+   <action no="6" player="offpolicy" sum="$0" type="0"/>
+   <action no="7" player="pokersatan00" sum="$0" type="0"/>
+  </round>
+ </game>
+ <game gamecode="2522772639">
+  <general>
+   <startdate>09-30-2026 22:22:27</startdate>
+   <players>
+    <player bet="$4.84" chips="$6.64" dealer="1" name="offpolicy" seat="1" win="$0"/>
+    <player bet="$0.40" chips="$10.35" dealer="0" name="pokersatan00" seat="3" win="$0"/>
+    <player bet="$0.10" chips="$10.80" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0" chips="$12.83" dealer="0" name="Highvalue" seat="6" win="$0"/>
+    <player bet="$4.84" chips="$4.84" dealer="0" name="DJTDAWG" rakeamount="$0.56" seat="8" win="$9.62"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="pokersatan00" sum="$0.05" type="1"/>
+   <action no="2" player="HoChiFette" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="offpolicy" type="Pocket">H8 CJ</cards>
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">C3 H3</cards>
+   <action no="3" player="Highvalue" sum="$0" type="0"/>
+   <action no="4" player="DJTDAWG" sum="$0.10" type="3"/>
+   <action no="5" player="offpolicy" sum="$0.25" type="23"/>
+   <action no="6" player="pokersatan00" sum="$0.40" type="23"/>
+   <action no="7" player="HoChiFette" sum="$0" type="0"/>
+   <action no="8" player="DJTDAWG" sum="$0.30" type="3"/>
+   <action no="9" player="offpolicy" sum="$0.15" type="3"/>
+  </round>
+  <round no="2">
+   <action no="10" player="pokersatan00" sum="$0" type="4"/>
+   <action no="11" player="DJTDAWG" sum="$0.50" type="5"/>
+   <action no="12" player="offpolicy" sum="$2.10" type="23"/>
+   <action no="13" player="pokersatan00" sum="$0" type="0"/>
+   <action no="14" player="DJTDAWG" sum="$4.44" type="23"/>
+   <action no="15" player="offpolicy" sum="$2.34" type="3"/>
+   <cards type="Flop">C4 C8 S3</cards>
+  </round>
+  <round no="3">
+   <cards type="Turn">H5</cards>
+  </round>
+  <round no="4">
+   <cards type="River">S5</cards>
+  </round>
+ </game>
+ <game gamecode="2522772674">
+  <general>
+   <startdate>09-30-2026 22:23:47</startdate>
+   <players>
+    <player bet="$0" chips="$1.80" dealer="0" name="offpolicy" seat="1" win="$0"/>
+    <player bet="$0.60" chips="$9.95" dealer="1" name="pokersatan00" seat="3" win="$0.25"/>
+    <player bet="$0.05" chips="$10.70" dealer="0" name="HoChiFette" seat="5" win="$0"/>
+    <player bet="$0.10" chips="$12.83" dealer="0" name="Highvalue" seat="6" win="$0"/>
+    <player bet="$0" chips="$9.62" dealer="0" name="DJTDAWG" seat="8" win="$0"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="HoChiFette" sum="$0.05" type="1"/>
+   <action no="2" player="Highvalue" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="offpolicy" type="Pocket">H2 CJ</cards>
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="HoChiFette" type="Pocket">X X</cards>
+   <cards player="Highvalue" type="Pocket">X X</cards>
+   <cards player="DJTDAWG" type="Pocket">X X</cards>
+   <action no="3" player="DJTDAWG" sum="$0" type="0"/>
+   <action no="4" player="offpolicy" sum="$0" type="0"/>
+   <action no="5" player="pokersatan00" sum="$0.60" type="23"/>
+   <action no="6" player="HoChiFette" sum="$0" type="0"/>
+   <action no="7" player="Highvalue" sum="$0" type="0"/>
+  </round>
+ </game>
+</session>

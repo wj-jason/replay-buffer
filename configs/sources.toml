@@ -1,0 +1,12 @@
+# Where the poker client writes hand histories, and which subfolder each view reads.
+# Paths are as seen from WSL. Pick a view with --view (default: cash).
+
+hero = "offpolicy"
+history_root = "/mnt/c/Users/jason/AppData/Local/PokerStars on FanDuel CA/data/offpolicy/History/Data"
+timezone = "America/Toronto"   # <startdate> values are local time
+
+[views.cash]
+subdir = "Tables"
+
+[views.tournament]
+subdir = "Tournaments"

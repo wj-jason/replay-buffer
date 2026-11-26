@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<session sessioncode="282168575">
+ <general>
+  <client_version>26.5.1.17</client_version>
+  <mode>real</mode>
+  <gametype>Holdem NL $0.05/$0.10</gametype>
+  <tablename>Elgafar II, 47283181</tablename>
+  <tablecurrency>CAD</tablecurrency>
+  <smallblind>$0.05</smallblind>
+  <bigblind>$0.10</bigblind>
+  <duration>00:00:44</duration>
+  <gamecount>2</gamecount>
+  <startdate>09-30-2026 22:16:31</startdate>
+  <currency>CAD</currency>
+  <nickname>offpolicy</nickname>
+  <bets>$0.30</bets>
+  <wins>$0.39</wins>
+  <chipsin>$7.60</chipsin>
+  <chipsout>$7.69</chipsout>
+  <statuspoints>0.50</statuspoints>
+  <awardpoints>0.00</awardpoints>
+  <ipoints>0.50</ipoints>
+  <tablesize>6</tablesize>
+ </general>
+ <game gamecode="2522771232">
+  <general>
+   <startdate>09-30-2026 22:16:31</startdate>
+   <players>
+    <player bet="$0.10" chips="$9.15" dealer="0" name="pokersatan00" seat="1" win="$0"/>
+    <player bet="$0.20" chips="$7.50" dealer="1" name="offpolicy" seat="3" win="$0.20"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="offpolicy" sum="$0.05" type="1"/>
+   <action no="2" player="pokersatan00" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="pokersatan00" type="Pocket">X X</cards>
+   <cards player="offpolicy" type="Pocket">S5 S2</cards>
+   <action no="3" player="offpolicy" sum="$0.20" type="23"/>
+   <action no="4" player="pokersatan00" sum="$0" type="0"/>
+  </round>
+ </game>
+ <game gamecode="2522771492">
+  <general>
+   <startdate>09-30-2026 22:16:49</startdate>
+   <players>
+    <player bet="$0.10" chips="$9.05" dealer="1" name="pokersatan00" seat="1" win="$0"/>
+    <player bet="$0.10" chips="$7.60" dealer="0" name="offpolicy" rakeamount="$0.01" seat="3" win="$0.19"/>
+   </players>
+  </general>
+  <round no="0">
+   <action no="1" player="pokersatan00" sum="$0.05" type="1"/>
+   <action no="2" player="offpolicy" sum="$0.10" type="2"/>
+  </round>
+  <round no="1">
+   <cards player="pokersatan00" type="Pocket">H5 D4</cards>
+   <cards player="offpolicy" type="Pocket">H9 H10</cards>
+   <action no="3" player="pokersatan00" sum="$0.05" type="3"/>
+   <action no="4" player="offpolicy" sum="$0" type="4"/>
+  </round>
+  <round no="2">
+   <action no="5" player="offpolicy" sum="$0" type="4"/>
+   <action no="6" player="pokersatan00" sum="$0" type="4"/>
+   <cards type="Flop">C5 D10 CQ</cards>
+  </round>
+  <round no="3">
+   <action no="7" player="offpolicy" sum="$0" type="4"/>
+   <action no="8" player="pokersatan00" sum="$0" type="4"/>
+   <cards type="Turn">C2</cards>
+  </round>
+  <round no="4">
+   <action no="9" player="offpolicy" sum="$0" type="4"/>
+   <action no="10" player="pokersatan00" sum="$0" type="4"/>
+   <cards type="River">D6</cards>
+  </round>
+ </game>
+</session>

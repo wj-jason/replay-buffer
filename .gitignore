@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments
+.venv/
+venv/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Databases and outputs (real hand data stays local)
+data/
+outputs/
+*.sqlite
+*.sqlite-journal
+*.db
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Personal notes, not part of the project
+internal/
+CLAUDE.md

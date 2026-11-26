@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# Hand-history fixtures are byte-for-byte copies of client output (CRLF)
+tests/fixtures/*.xml -text
