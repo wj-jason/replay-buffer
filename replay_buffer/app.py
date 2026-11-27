@@ -20,7 +20,9 @@ from zoneinfo import ZoneInfo
 import altair as alt
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
+from replay_buffer import replayer as replayer_view
 from replay_buffer import stats
 from replay_buffer.config import Sources, load_sources
 from replay_buffer.db import connect
@@ -41,7 +43,6 @@ _DARK = {
     "red_suit": "#e66767", "up": "#3fb950", "down": "#f47067",
     "up_bg": "rgba(63,185,80,0.10)", "down_bg": "rgba(244,112,103,0.10)", "panel": "rgba(255,255,255,0.04)",
 }  # fmt: skip
-SUITS = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
 BASIC = ("hands", "hands_won", "sessions", "sessions_won", "net", "bb100", "c100")
 ADVANCED = (
     "hands",
@@ -307,34 +308,6 @@ def position_chart(pos: pd.DataFrame, c: dict[str, str]) -> alt.LayerChart:
     return _axis_config(alt.LayerChart(layer=[chart, zero], height=260), c)
 
 
-# ------------------------------------------------------------ cards
-
-
-def _card_html(card: str | None, c: dict[str, str], big: bool = False) -> str:
-    size = "1.25rem" if big else "1rem"
-    if not card:
-        return (
-            f'<span style="display:inline-block;min-width:2.1em;padding:.15em .35em;margin:0 .15em;'
-            f"border:1px dashed {c['card_border']};border-radius:6px;font-size:{size};"
-            f'color:{c["muted"]};text-align:center">?</span>'
-        )
-    rank, suit = card[0], card[1]
-    color = c["red_suit"] if suit in "hd" else c["ink"]
-    rank = "10" if rank == "T" else rank
-    return (
-        f'<span style="display:inline-block;min-width:2.1em;padding:.15em .35em;margin:0 .15em;'
-        f"background:{c['card_bg']};border:1px solid {c['card_border']};border-radius:6px;"
-        f"font-size:{size};font-weight:600;color:{color};text-align:center;"
-        f'font-variant-numeric:tabular-nums">{rank}{SUITS[suit]}</span>'
-    )
-
-
-def _cards_html(cards: str | None, c: dict[str, str], n: int = 2, big: bool = False) -> str:
-    if not isinstance(cards, str) or not cards:  # None, or NaN from pandas
-        return "".join(_card_html(None, c, big) for _ in range(n))
-    return "".join(_card_html(x, c, big) for x in cards.split())
-
-
 # ------------------------------------------------------------ tabs
 
 
@@ -530,6 +503,7 @@ def _picked(key: str, rows: list[int], ids: pd.Series) -> int:
 
 
 def replayer(con: sqlite3.Connection, gamecode: int, c: dict[str, str]) -> None:
+    """The hand on a table you step through (see :mod:`replay_buffer.replayer`)."""
     h = stats.hand_row(con, gamecode)
     players = stats.hand_players(con, gamecode)
     actions = stats.hand_actions(con, gamecode)
@@ -540,88 +514,11 @@ def replayer(con: sqlite3.Connection, gamecode: int, c: dict[str, str]) -> None:
         f"{pd.Timestamp(h['startdate']).strftime('%a %b %d %Y, %H:%M:%S')} · "
         f"pot {_cents(h['total_pot'])} · rake {_cents(h['rake'])}"
     )
-
-    max_step = len(actions)
-    step = st.slider("Step through the action", 0, max_step, max_step, key=f"step-{gamecode}")
-    shown = actions.iloc[:step]
-    last_street = shown["street"].iloc[-1] if step else "preflop"
-    board = []
-    if h["board_flop"] and (last_street in ("flop", "turn", "river") or step == max_step):
-        board += h["board_flop"].split()
-    if h["board_turn"] and (last_street in ("turn", "river") or step == max_step):
-        board.append(h["board_turn"])
-    if h["board_river"] and (last_street == "river" or step == max_step):
-        board.append(h["board_river"])
-    pot = int(shown["amount"].sum()) if step else 0
-    st.markdown(
-        f'<div style="margin:.25rem 0 1rem 0"><span style="color:{c["ink2"]};margin-right:.5rem">'
-        f"Board</span>{''.join(_card_html(x, c, big=True) for x in board) or '-'}"
-        f'<span style="color:{c["ink2"]};margin-left:1.5rem">Pot</span> '
-        f'<b style="font-size:1.15rem">{_cents(pot)}</b></div>',
-        unsafe_allow_html=True,
-    )
-
-    left, right = st.columns([2, 3])
-    with left:
-        rows = []
-        for p in players.itertuples():
-            put_in = int(shown.loc[shown["player"] == p.name, "amount"].sum()) if step else 0
-            folded = bool(((shown["player"] == p.name) & (shown["type_name"] == "fold")).any())
-            name = html.escape(p.name) + (" (you)" if p.is_hero else "")
-            weight = "700" if p.is_hero else "400"
-            opacity = "0.45" if folded else "1"
-            net_color = c["up"] if p.net > 0 else (c["neg"] if p.net < 0 else c["muted"])
-            net = _cents(p.net) if step == max_step else ""
-            rows.append(
-                f'<tr style="opacity:{opacity}"><td style="color:{c["muted"]};padding:.25rem .5rem">'
-                f'{p.position or ""}</td><td style="font-weight:{weight};padding:.25rem .5rem">'
-                f'{name}</td><td style="padding:.25rem .5rem">{_cards_html(p.hole_cards, c)}</td>'
-                f'<td style="text-align:right;padding:.25rem .5rem;font-variant-numeric:tabular-nums">'
-                f"{_cents(p.start_stack - put_in)}</td>"
-                f'<td style="text-align:right;padding:.25rem .5rem;color:{net_color};'
-                f'font-variant-numeric:tabular-nums">{net}</td></tr>'
-            )
-        st.markdown(
-            '<table style="width:100%;border-collapse:collapse;font-size:.92rem">'
-            f'<tr style="color:{c["muted"]};font-size:.8rem"><th></th><th style="text-align:left">'
-            "Player</th><th></th><th style='text-align:right'>Stack</th>"
-            "<th style='text-align:right'>Net</th></tr>" + "".join(rows) + "</table>",
-            unsafe_allow_html=True,
-        )
-    with right:
-        verbs = {"post_sb": "posts SB", "post_bb": "posts BB", "fold": "folds", "check": "checks",
-                 "call": "calls", "bet": "bets", "raise": "raises to"}  # fmt: skip
-        hero_name = players.loc[players["is_hero"] == 1, "name"]
-        hero_name = hero_name.iloc[0] if len(hero_name) else None
-        lines = []
-        current = None
-        for a in actions.itertuples():
-            street = "preflop" if a.street == "blinds" else a.street
-            if street != current:
-                current = street
-                lines.append(
-                    f'<div style="margin-top:.5rem;color:{c["muted"]};font-size:.75rem;'
-                    f'text-transform:uppercase;letter-spacing:.05em">{street}</div>'
-                )
-            amount = ""
-            if a.type_name == "raise":
-                amount = _cents(a.amount_to)
-            elif a.amount:
-                amount = _cents(a.amount)
-            allin = " · all-in" if a.is_allin else ""
-            dim = "" if a.action_no <= step else "opacity:.3;"
-            hero = "font-weight:700;" if a.player == hero_name else ""
-            lines.append(
-                f'<div style="{dim}{hero}padding:.1rem 0">{html.escape(a.player)} '
-                f"{verbs[a.type_name]} {amount}{allin}</div>"
-            )
-        uncalled = players[players["uncalled"] > 0]
-        for p in uncalled.itertuples():
-            lines.append(
-                f'<div style="color:{c["ink2"]};padding:.1rem 0;margin-top:.4rem">'
-                f"Uncalled {_cents(p.uncalled)} returned to {html.escape(p.name)}</div>"
-            )
-        st.markdown("".join(lines), unsafe_allow_html=True)
+    board = " ".join(x for x in (h["board_flop"], h["board_turn"], h["board_river"]) if x)
+    plist = players.to_dict("records")
+    frames, bar = replayer_view.frames(plist, actions.to_dict("records"), board.split())
+    page = replayer_view.render(plist, frames, bar, int(h["bb"]), c)
+    components.html(page, height=610)
 
 
 # ------------------------------------------------------------ sidebar

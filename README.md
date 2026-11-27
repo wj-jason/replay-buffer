@@ -25,7 +25,7 @@ The layout follows PokerTracker's View Stats. The **sidebar** filters apply to e
 
 - **Results:** PokerTracker's overview. Key figures sit top left, the winnings graph top right, and a grid below it. The grid groups by stake, position, session or date, tints rows green or red by result, and ends with a total row. **Basic** shows hands and sessions won, Won $, bb/100 and $/100; **Advanced** shows VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF% and AFq (hover a header for its definition). Pick a row to list its hands, then pick a hand to replay it.
 - **Graphs:** winnings over hands in dollars or big blinds. Net won is green, showdown winnings blue and non-showdown winnings red. Below that is bb/100 by position.
-- **Hands:** every hand, oldest first so new ones arrive at the bottom, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to step through it. To link straight to a hand, use `/hands?hand=<gamecode>`.
+- **Hands:** every hand, oldest first so new ones arrive at the bottom, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to replay it on a table: stacks and bets in big blinds or dollars, the pot and board in the middle, and an action bar grouped by street. Step with Back/Next, the ← → keys or Home/End, or click any action to jump to it. To link straight to a hand, use `/hands?hand=<gamecode>`.
 
 ## Settings
 
@@ -47,6 +47,6 @@ Checks: `pytest`, `ruff check .`, `ruff format --check .`, `mypy` (run `pre-comm
 - `parse.py`: XML to the `model.py` dataclasses. Amounts are in cents. An unknown tag or action code is an error, so format changes get noticed.
 - `replay.py`, `derive.py`, `validate.py`: replay the actions (chips added, all-ins, the uncalled bet that comes back), work out positions and stats, and check that everything adds up.
 - `db.py`, `ingest.py`: the schema, and an import that only reads changed files and writes nothing from a file that fails.
-- `stats.py`, `app.py`: the queries and the Streamlit dashboard.
+- `stats.py`, `app.py`, `replayer.py`: the queries, the Streamlit dashboard, and the hand replayer (table states built in Python, drawn in the browser).
 
 The scheduled task runs `replay-buffer-ingest --watch`, which polls the folders every 5 seconds. It polls because WSL isn't told when Windows programs change files under `/mnt/c`. `replay-buffer-ingest` without `--watch` imports once, and `replay-buffer-check` parses and checks files without writing anything; both are handy for debugging.
