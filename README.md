@@ -56,11 +56,18 @@ A local Streamlit app that only reads the database. It has three pages:
 
 ## Schedule (Windows)
 
-`scripts/schedule.ps1` registers a Task Scheduler job ("replay-buffer ingest") that runs `scripts/ingest.sh` in WSL every 15 minutes, with no console window. Output goes to `ingest.log` next to the database, and each run is also recorded in the `ingest_log` table. The script works out which WSL distro and path it lives in, and `ingest.sh` finds the `replay-buffer-ingest` command by itself: `$REPLAY_BUFFER_INGEST`, then `PATH`, then a conda env named `replay-buffer`, then `.venv`.
+`scripts/schedule.ps1` registers two Task Scheduler jobs that run in WSL with no console window:
+
+- **"replay-buffer ingest"** runs `scripts/ingest.sh` every 15 minutes. Output goes to `ingest.log` next to the database, and each run is also recorded in the `ingest_log` table.
+- **"replay-buffer dashboard"** (`-Gui`) runs `scripts/gui.sh` at logon and keeps the dashboard up at http://localhost:8501 until you log off. Output goes to `gui.log`. Refresh the page to see hands from the latest import.
+
+The script works out which WSL distro and path it lives in. Both shell scripts find the console commands by themselves: `$REPLAY_BUFFER_BIN` (a folder), then `PATH`, then a conda env named `replay-buffer`, then `.venv`.
 
 ```bash
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1          # register / update
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Remove  # remove
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1               # ingest: register / update
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Remove       # ingest: remove
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Gui          # dashboard: register / update
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Gui -Remove  # dashboard: remove
 ```
 
 ## Database
