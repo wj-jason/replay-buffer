@@ -134,3 +134,23 @@ def test_sign_segments_split_at_zero() -> None:
 def test_sign_segments_touching_zero_keeps_the_run() -> None:
     seg = stats.sign_segments(pd.Series([0, 1, 2]), pd.Series([-1.0, 0.0, -1.0]))
     assert set(seg["sign"]) == {"down"} and seg["segment"].nunique() == 1
+
+
+def test_allin_adjusted_winnings(con: sqlite3.Connection) -> None:
+    df = stats.hero_hands(con)
+    hand = df[df["allin_equity"].notna()].iloc[0]
+    # lost the $9.62 pot (after rake) with ~5.6% equity: adjusted = net + equity * pot
+    assert hand["pot_won"] == 962
+    assert hand["adj_net"] == pytest.approx(hand["net"] + hand["allin_equity"] * 962)
+    other = df[df["allin_equity"].isna()]
+    assert (other["adj_net"] == other["net"]).all()
+    wide = stats.cumulative(df).pivot(index="hand_index", columns="series", values="value")
+    gap = wide["All-in adj."].iloc[-1] - wide["Net won"].iloc[-1]
+    assert gap == pytest.approx(hand["allin_equity"] * 9.62)
+
+
+def test_graph_summary(con: sqlite3.Connection) -> None:
+    g = stats.graph_summary(stats.hero_hands(con))
+    assert g["hands"] == 6 and g["won"] == pytest.approx(-5.70)
+    assert g["days"] >= 1 and g["per_day"] == pytest.approx(g["won"] / g["days"])
+    assert g["adj"] > g["won"]

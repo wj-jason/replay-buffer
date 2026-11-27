@@ -33,14 +33,14 @@ _LIGHT = {
     "s1": "#2a78d6", "s2": "#eb6834", "s3": "#1baf7a", "pos": "#2a78d6", "neg": "#e34948",
     "ink": "#0b0b0b", "ink2": "#52514e", "muted": "#898781", "grid": "#e1e0d9",
     "axis": "#c3c2b7", "card_bg": "#ffffff", "card_border": "rgba(11,11,11,0.15)",
-    "red_suit": "#d03b3b", "up": "#008300", "down": "#d03b3b",
+    "red_suit": "#d03b3b", "gold": "#b08d00", "up": "#008300", "down": "#d03b3b",
     "up_bg": "rgba(0,131,0,0.07)", "down_bg": "rgba(208,59,59,0.07)", "panel": "rgba(11,11,11,0.035)",
 }  # fmt: skip
 _DARK = {
     "s1": "#3987e5", "s2": "#d95926", "s3": "#199e70", "pos": "#3987e5", "neg": "#e66767",
     "ink": "#f0efec", "ink2": "#c3c2b7", "muted": "#898781", "grid": "#2c2c2a",
     "axis": "#383835", "card_bg": "#262624", "card_border": "rgba(255,255,255,0.15)",
-    "red_suit": "#e66767", "up": "#3fb950", "down": "#f47067",
+    "red_suit": "#e66767", "gold": "#d4b02a", "up": "#3fb950", "down": "#f47067",
     "up_bg": "rgba(63,185,80,0.10)", "down_bg": "rgba(244,112,103,0.10)", "panel": "rgba(255,255,255,0.04)",
 }  # fmt: skip
 BASIC = ("hands", "hands_won", "sessions", "sessions_won", "net", "bb100", "c100")
@@ -212,29 +212,51 @@ def winnings_chart(
     series: tuple[str, ...] = stats.SERIES,
     height: int = 380,
     by_sign: bool = False,
+    title: str | None = None,
+    box: list[str] | None = None,
 ) -> alt.LayerChart:
-    """Net won (green), showdown (blue) and non-showdown (red) winnings against hands played.
+    """Winnings against hands played, styled after PokerTracker's graph.
 
-    With one series there's no legend or line label: the panel title names it. ``by_sign``
-    (one series only) draws the line green above zero and red below instead.
+    Net won (green), all-in adjusted (gold, dashed), showdown (blue) and non-showdown (red)
+    as step lines, the amount axis on the right, the legend below, and ``box`` lines as a
+    figures box in the bottom-right corner. With one series there's no legend: the panel
+    title names it, and ``by_sign`` draws the line green above zero and red below instead.
     """  # fmt: skip
     data = stats.cumulative(df, unit)
     data = data[data["series"].isin(series)]
     single = len(series) == 1
     fmt = "$,.2f" if unit == "$" else ",.1f"
+    domain = list(stats.SERIES)
     color = alt.Color(
         "series:N",
-        scale=alt.Scale(domain=list(stats.SERIES), range=[c["s3"], c["s1"], c["s2"]]),
-        legend=None if single else alt.Legend(title=None),
+        scale=alt.Scale(domain=domain, range=[c["up"], c["gold"], c["s1"], c["down"]]),
+        legend=None
+        if single
+        else alt.Legend(title=None, orient="bottom", symbolType="stroke", symbolStrokeWidth=3),
+        sort=domain,
     )
-    x_scale = alt.Scale(domain=[0, int(data["hand_index"].max())], nice=False)
+    dash = alt.StrokeDash(
+        "series:N",
+        scale=alt.Scale(domain=domain, range=[[1, 0], [6, 3], [1, 0], [1, 0]]),
+        legend=None if single else alt.Legend(title=None, orient="bottom", symbolType="stroke"),
+        sort=domain,
+    )
+    x_scale = alt.Scale(domain=[0, max(1, int(data["hand_index"].max()))], nice=False)
     x = alt.X(
-        "hand_index:Q", title="Hands", axis=alt.Axis(tickMinStep=1, grid=False), scale=x_scale
+        "hand_index:Q", title="Hands played", scale=x_scale,
+        axis=alt.Axis(tickMinStep=1, grid=not single, format=","),
+    )  # fmt: skip
+    y_title = None if not single else ("Winnings ($)" if unit == "$" else "Winnings (big blinds)")
+    y = alt.Y(
+        "value:Q", title=y_title, axis=alt.Axis(format=fmt, orient="left" if single else "right")
     )
-    title = "Winnings ($)" if unit == "$" else "Winnings (big blinds)"
-    y = alt.Y("value:Q", title=title, axis=alt.Axis(format=fmt))
     base = alt.Chart(data).encode(x=x)
-    lines = base.mark_line(strokeWidth=2, interpolate="linear").encode(y=y, color=color)
+    if single:
+        lines = base.mark_line(strokeWidth=2).encode(y=y, color=color)
+    else:
+        lines = base.mark_line(strokeWidth=1.5, interpolate="step-after").encode(
+            y=y, color=color, strokeDash=dash
+        )
     if single and by_sign:
         segs = stats.sign_segments(data["hand_index"], data["value"])
         sign_color = alt.Color(
@@ -244,14 +266,14 @@ def winnings_chart(
         lines = (
             alt.Chart(segs)
             .mark_line(strokeWidth=2, interpolate="linear")
-            .encode(x=alt.X("x:Q", scale=x_scale), y=alt.Y("y:Q", title=title, axis=alt.Axis(format=fmt)), color=sign_color,
+            .encode(x=alt.X("x:Q", scale=x_scale), y=alt.Y("y:Q", title=y_title, axis=alt.Axis(format=fmt)), color=sign_color,
                     detail="segment:N")
         )  # fmt: skip
     point_color: Any = (
         alt.condition("datum.value < 0", alt.value(c["down"]), alt.value(c["up"]))
         if single and by_sign else color
     )  # fmt: skip
-    zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=c["axis"]).encode(y="y:Q")
+    zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=c["ink2"]).encode(y="y:Q")
 
     hover = alt.selection_point(
         fields=["hand_index"], nearest=True, on="pointerover", empty=False, clear="pointerout"
@@ -268,18 +290,31 @@ def winnings_chart(
         .add_params(hover)
     )  # fmt: skip
     points = (
-        base.mark_point(filled=True, size=70, stroke=c["card_bg"], strokeWidth=2)
+        base.mark_point(filled=True, size=50, stroke=c["card_bg"], strokeWidth=2)
         .encode(y=y, color=point_color, opacity=alt.condition(hover, alt.value(1), alt.value(0)))
         .transform_filter(hover)
     )
-    last = data[data["hand_index"] == data["hand_index"].max()]
-    labels = (
-        alt.Chart(last)
-        .mark_text(align="left", dx=8, fontSize=11, color=c["ink2"])
-        .encode(x=x, y=y, text="series:N")
-    )
-    layers = [zero, lines, points, rule] + ([] if single else [labels])
+    layers: list[Any] = [zero, lines, points, rule]
+    if box:
+        w, h = 190, 16 * len(box) + 12
+        one = pd.DataFrame({"k": [0]})
+        layers += [
+            alt.Chart(one).mark_rect(
+                x=alt.ExprRef(expr=f"width - {w + 8}"), x2=alt.ExprRef(expr="width - 8"),
+                y=alt.ExprRef(expr=f"height - {h + 8}"), y2=alt.ExprRef(expr="height - 8"),
+                fill=c["card_bg"], fillOpacity=0.92, stroke=c["axis"], cornerRadius=4,
+            ),
+            alt.Chart(one).mark_text(
+                text=box, align="left", baseline="top", lineHeight=16, fontSize=11,
+                color=c["ink2"], x=alt.ExprRef(expr=f"width - {w}"),
+                y=alt.ExprRef(expr=f"height - {h + 1}"),
+            ),
+        ]  # fmt: skip
     chart = alt.LayerChart(layer=layers, height=height)
+    if title:
+        chart = chart.properties(
+            title=alt.TitleParams(title, fontSize=13, fontWeight="normal", color=c["ink2"])
+        )
     return _axis_config(chart, c)
 
 
@@ -426,7 +461,21 @@ def graphs_tab(df: pd.DataFrame, c: dict[str, str]) -> None:
         "Units", ["$", "bb"], default="$", key="unit", label_visibility="collapsed",
         format_func=lambda u: "Dollars" if u == "$" else "Big blinds",
     ) or "$"  # fmt: skip
-    st.altair_chart(winnings_chart(df, c, unit), width="stretch")
+    g = stats.graph_summary(df)
+    player = st.session_state.get("player_label", "")
+    box = [
+        f"Player: {player}",
+        f"Hands: {g['hands']:,}",
+        f"Won: {_money(g['won'])}",
+        f"All-in adj.: {_money(g['adj'])}",
+        f"$/100: {_money(g['c100'])}",
+        f"bb/100: {g['bb100']:,.2f}",
+        f"Days played: {g['days']}",
+        f"$/day: {_money(g['per_day'])}",
+    ]
+    what = "USD" if unit == "$" else "big blinds"
+    title = f"Winnings in {what} over hands played" + (f" for {player}" if player else "")
+    st.altair_chart(winnings_chart(df, c, unit, height=520, title=title, box=box), width="stretch")
     st.subheader("bb/100 by position")
     st.altair_chart(position_chart(stats.by_position(df), c), width="stretch")
 

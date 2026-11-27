@@ -18,7 +18,7 @@ from replay_buffer.paths import local_timezone
 POSITION_ORDER = ("UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN", "SB", "BB")
 STREETS = ("preflop", "flop", "turn", "river")
 LETTERS = {"fold": "F", "check": "X", "call": "C", "bet": "B", "raise": "R"}
-SERIES = ("Net won", "Showdown", "Non-showdown")
+SERIES = ("Net won", "All-in adj.", "Showdown", "Non-showdown")
 
 
 @dataclass(frozen=True)
@@ -62,13 +62,21 @@ def hero_hands(
         where.append("sessioncode IN (SELECT sessioncode FROM sessions WHERE hero = ?)")
         params.append(f.hero)
     df = pd.read_sql_query(
-        "SELECT * FROM (SELECT hh.*, s.duration_s FROM hero_hands hh"
-        " JOIN sessions s ON s.sessioncode = hh.sessioncode)"
+        "SELECT * FROM (SELECT hh.*, s.duration_s, pw.pot_won FROM hero_hands hh"
+        " JOIN sessions s ON s.sessioncode = hh.sessioncode"
+        " JOIN (SELECT gamecode, SUM(win) AS pot_won FROM hand_players GROUP BY gamecode) pw"
+        " ON pw.gamecode = hh.gamecode)"
         f" WHERE {' AND '.join(where)} ORDER BY start_ts, gamecode",
         con,
         params=params,
     )
     df["hand_index"] = range(1, len(df) + 1)
+    # All-in adjusted: in all-in hands, swap what the hero won for their equity share of the
+    # pot (after rake). Side pots aren't separated, so a multiway all-in is approximate.
+    allin = df["allin_equity"].notna()
+    df["adj_net"] = df["net"].astype(float)
+    df.loc[allin, "adj_net"] = (df["net"] - df["win"] + df["allin_equity"] * df["pot_won"])[allin]
+    df["adj_bb"] = df["adj_net"] / df["bb"]
     df["startdate"] = pd.to_datetime(df["startdate"], utc=True).dt.tz_convert(
         tz or local_timezone()
     )
@@ -194,7 +202,8 @@ def by_session(df: pd.DataFrame) -> pd.DataFrame:
 def cumulative(df: pd.DataFrame, unit: str = "$") -> pd.DataFrame:
     """Long format for the winnings graph: hand_index, series, value (dollars or big blinds).
 
-    Series: "Net won", "Showdown", "Non-showdown"; the last two add up to the first.
+    Series: "Net won", "All-in adj." (net won with all-in pots shared by equity), "Showdown",
+    "Non-showdown"; the last two add up to "Net won".
     Starts with a zero row at hand 0 so every line begins at 0.
     """
     amount = df["net"] / 100 if unit == "$" else df["net_bb"]
@@ -203,6 +212,7 @@ def cumulative(df: pd.DataFrame, unit: str = "$") -> pd.DataFrame:
         {
             "hand_index": df["hand_index"],
             "Net won": amount.cumsum(),
+            "All-in adj.": (df["adj_net"] / 100 if unit == "$" else df["adj_bb"]).cumsum(),
             "Showdown": amount.where(sd, 0).cumsum(),
             "Non-showdown": amount.where(~sd, 0).cumsum(),
         }
@@ -210,6 +220,23 @@ def cumulative(df: pd.DataFrame, unit: str = "$") -> pd.DataFrame:
     start = pd.DataFrame({"hand_index": [0]} | {s: [0.0] for s in SERIES})
     wide = pd.concat([start, wide], ignore_index=True)
     return wide.melt("hand_index", var_name="series", value_name="value")
+
+
+def graph_summary(df: pd.DataFrame) -> dict[str, float]:
+    """The figures in the winnings graph's corner box (amounts in dollars)."""
+    hands = len(df)
+    days = int(df["startdate"].dt.date.nunique()) if hands else 0
+    won = float(df["net"].sum()) / 100
+    big_blinds = float(df["net_bb"].sum())
+    return {
+        "hands": hands,
+        "won": won,
+        "adj": float(df["adj_net"].sum()) / 100 if hands else 0.0,
+        "c100": won / hands * 100 if hands else 0.0,
+        "bb100": big_blinds / hands * 100 if hands else 0.0,
+        "days": days,
+        "per_day": won / days if days else 0.0,
+    }
 
 
 # ------------------------------------------------------------ one hand
