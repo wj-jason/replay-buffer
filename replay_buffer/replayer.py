@@ -214,8 +214,9 @@ def render(
     c: dict[str, str],
     hero_cards_only: bool = False,
 ) -> str:
-    """The replayer page. Opponents' known cards show from the start unless ``hero_cards_only``,
-    in which case they appear on the result frame."""  # fmt: skip
+    """The replayer page. Opponents' known cards show from the start, or only on the result
+    frame when hidden: ``hero_cards_only`` is the default until the viewer picks with the
+    Cards toggle (remembered in the browser)."""  # fmt: skip
     seats = sorted(players, key=lambda p: p["seat"])
     hero = next((i for i, p in enumerate(seats) if p["is_hero"]), 0)
     seats = seats[hero:] + seats[:hero]  # hero first = bottom of the table
@@ -309,7 +310,8 @@ body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink
 .controls button:disabled{opacity:.4;cursor:default}
 .controls .lbl{flex:1;text-align:center;color:var(--ink2);font-size:14px}
 .unit{display:flex}.unit button{border-radius:0;padding:5px 10px}
-.unit button:first-child{border-radius:7px 0 0 7px}.unit button:last-child{border-radius:0 7px 7px 0}
+.unit button:first-of-type{border-radius:7px 0 0 7px}.unit button:last-of-type{border-radius:0 7px 7px 0}
+.unit .ulbl{align-self:center;color:var(--muted);font-size:12px;margin-right:6px}
 .unit button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .bar{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
 .street{flex:1 1 0;border:1px solid var(--border);border-radius:9px;padding:6px;min-width:150px}
@@ -329,13 +331,15 @@ body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink
 <div class="board" id="board"></div></div></div><pre class="hh" id="hh"></pre></div>
 <div class="controls"><button id="first" title="Start (Home)">«</button><button id="prev" title="Back (←)">◀ Back</button>
 <div class="lbl" id="lbl"></div><button id="next" title="Next (→)">Next ▶</button>
-<button id="last" title="End (End)">»</button><div class="unit"><button id="ubb">bb</button><button id="uusd">$</button></div></div>
+<button id="last" title="End (End)">»</button>
+<div class="unit" title="Opponents' cards before the showdown"><span class="ulbl">Cards</span><button id="cshow">Show</button><button id="chide">Hide</button></div><div class="unit"><button id="ubb">bb</button><button id="uusd">$</button></div></div>
 <div class="bar" id="bar"></div></div>
 <script>
 const D = /*DATA*/;
 const SUIT = {s:"♠",h:"♥",d:"♦",c:"♣"};
-let i = 0, unit = "bb";
+let i = 0, unit = "bb", hide = D.heroOnly;
 try { unit = localStorage.getItem("rb-unit") || "bb"; } catch (e) {}
+try { const h = localStorage.getItem("rb-hide-cards"); if (h !== null) hide = h === "1"; } catch (e) {}
 const N = D.seats.length;
 const fmt = v => unit === "bb"
   ? (Math.round(v / D.bb * 10) / 10).toLocaleString(undefined, {maximumFractionDigits: 1}) + " bb"
@@ -362,7 +366,7 @@ function draw() {
     if (!s.dealt || f.folded.includes(s.name)) cls.push("folded");
     el.className = cls.join(" ");
     el.style.left = x + "%"; el.style.top = y + "%";
-    const show = s.cards.length && (s.hero || !D.heroOnly || last);
+    const show = s.cards.length && (s.hero || !hide || last);
     const cards = !s.dealt ? "" : show ? s.cards.map(cd => card(cd, true)).join("") : card(null, true) + card(null, true);
     const res = last && s.name in f.result
       ? `<div class="res" style="color:${f.result[s.name] > 0 ? "var(--up)" : f.result[s.name] < 0 ? "var(--down)" : "var(--muted)"}">${signed(f.result[s.name])}</div>` : "";
@@ -405,6 +409,8 @@ function draw() {
   });
   document.getElementById("ubb").classList.toggle("on", unit === "bb");
   document.getElementById("uusd").classList.toggle("on", unit === "$");
+  document.getElementById("cshow").classList.toggle("on", !hide);
+  document.getElementById("chide").classList.toggle("on", hide);
   drawBar();
 }
 let barUnit = null;
@@ -439,6 +445,9 @@ document.getElementById("last").onclick = () => go(D.frames.length - 1);
 const setUnit = u => { unit = u; try { localStorage.setItem("rb-unit", u); } catch (e) {} draw(); };
 document.getElementById("ubb").onclick = () => setUnit("bb");
 document.getElementById("uusd").onclick = () => setUnit("$");
+const setHide = h => { hide = h; try { localStorage.setItem("rb-hide-cards", h ? "1" : "0"); } catch (e) {} draw(); };
+document.getElementById("cshow").onclick = () => setHide(false);
+document.getElementById("chide").onclick = () => setHide(true);
 document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { go(i + 1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { go(i - 1); e.preventDefault(); }

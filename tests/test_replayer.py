@@ -68,6 +68,16 @@ def test_render_is_self_contained(con: sqlite3.Connection) -> None:
     assert '"name": "DJTDAWG"' in page and "<script src" not in page
 
 
+def test_opponent_cards_can_be_hidden(con: sqlite3.Connection) -> None:
+    fr, bar, players, log = _frames(con, BIG_LOSS)
+    colors = {k: "#000000" for k in ("ink", "ink2", "muted", "up", "down", "card_bg", "card_border",
+                                     "s1", "s2", "s3", "neg")}  # fmt: skip
+    shown = replayer.render(players, fr, bar, log, 10, colors)
+    hidden = replayer.render(players, fr, bar, log, 10, colors, hero_cards_only=True)
+    assert '"heroOnly": false' in shown and '"heroOnly": true' in hidden
+    assert 'id="chide"' in shown and "rb-hide-cards" in shown  # the viewer's toggle
+
+
 def test_history_reads_like_a_hand_history(con: sqlite3.Connection) -> None:
     fr, _, _, log = _frames(con, BIG_LOSS)
     text = "\n".join(log)
