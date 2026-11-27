@@ -217,7 +217,7 @@ def winnings_chart(
 ) -> alt.LayerChart:
     """Winnings against hands played, styled after PokerTracker's graph.
 
-    Net won (green), all-in adjusted (gold, dashed), showdown (blue) and non-showdown (red)
+    Net won (green), all-in adjusted (gold), showdown (blue) and non-showdown (red)
     as step lines, the amount axis on the right, the legend below, and ``box`` lines as a
     figures box in the bottom-right corner. With one series there's no legend: the panel
     title names it, and ``by_sign`` draws the line green above zero and red below instead.
@@ -235,12 +235,6 @@ def winnings_chart(
         else alt.Legend(title=None, orient="bottom", symbolType="stroke", symbolStrokeWidth=3),
         sort=domain,
     )
-    dash = alt.StrokeDash(
-        "series:N",
-        scale=alt.Scale(domain=domain, range=[[1, 0], [6, 3], [1, 0], [1, 0]]),
-        legend=None if single else alt.Legend(title=None, orient="bottom", symbolType="stroke"),
-        sort=domain,
-    )
     x_scale = alt.Scale(domain=[0, max(1, int(data["hand_index"].max()))], nice=False)
     x = alt.X(
         "hand_index:Q", title="Hands played", scale=x_scale,
@@ -254,9 +248,7 @@ def winnings_chart(
     if single:
         lines = base.mark_line(strokeWidth=2).encode(y=y, color=color)
     else:
-        lines = base.mark_line(strokeWidth=1.5, interpolate="step-after").encode(
-            y=y, color=color, strokeDash=dash
-        )
+        lines = base.mark_line(strokeWidth=1.5, interpolate="step-after").encode(y=y, color=color)
     if single and by_sign:
         segs = stats.sign_segments(data["hand_index"], data["value"])
         sign_color = alt.Color(
