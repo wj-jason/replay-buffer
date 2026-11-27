@@ -427,10 +427,6 @@ def graphs_tab(df: pd.DataFrame, c: dict[str, str]) -> None:
         format_func=lambda u: "Dollars" if u == "$" else "Big blinds",
     ) or "$"  # fmt: skip
     st.altair_chart(winnings_chart(df, c, unit), width="stretch")
-    st.caption(
-        "Net won = showdown + non-showdown. Showdown: hands that reached showdown. "
-        "Non-showdown: everything else (blinds lost, pots won by betting)."
-    )
     st.subheader("bb/100 by position")
     st.altair_chart(position_chart(stats.by_position(df), c), width="stretch")
 
