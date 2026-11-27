@@ -219,7 +219,7 @@ def winnings_chart(
 
     Net won (green), all-in adjusted (gold), showdown (blue) and non-showdown (red)
     as step lines, the amount axis on the right, the legend below, and ``box`` lines as a
-    figures box in the bottom-right corner. With one series there's no legend: the panel
+    figures box to the right of the plot. With one series there's no legend: the panel
     title names it, and ``by_sign`` draws the line green above zero and red below instead.
     """  # fmt: skip
     data = stats.cumulative(df, unit)
@@ -287,19 +287,19 @@ def winnings_chart(
         .transform_filter(hover)
     )
     layers: list[Any] = [zero, lines, points, rule]
+    gutter = 64  # room for the amount labels on the right axis
+    w = 170  # figures box width; it sits beside the plot so it never covers a line
     if box:
-        w, h = 190, 16 * len(box) + 12
+        h = 16 * len(box) + 12
         one = pd.DataFrame({"k": [0]})
         layers += [
             alt.Chart(one).mark_rect(
-                x=alt.ExprRef(expr=f"width - {w + 8}"), x2=alt.ExprRef(expr="width - 8"),
-                y=alt.ExprRef(expr=f"height - {h + 8}"), y2=alt.ExprRef(expr="height - 8"),
-                fill=c["card_bg"], fillOpacity=0.92, stroke=c["axis"], cornerRadius=4,
+                x=alt.ExprRef(expr=f"width + {gutter}"), x2=alt.ExprRef(expr=f"width + {gutter + w}"),
+                y=0, y2=h, fill=c["card_bg"], stroke=c["axis"], cornerRadius=4, clip=False,
             ),
             alt.Chart(one).mark_text(
                 text=box, align="left", baseline="top", lineHeight=16, fontSize=11,
-                color=c["ink2"], x=alt.ExprRef(expr=f"width - {w}"),
-                y=alt.ExprRef(expr=f"height - {h + 1}"),
+                color=c["ink2"], x=alt.ExprRef(expr=f"width + {gutter + 10}"), y=7, clip=False,
             ),
         ]  # fmt: skip
     chart = alt.LayerChart(layer=layers, height=height)
