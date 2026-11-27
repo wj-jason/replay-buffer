@@ -5,6 +5,11 @@ the frames into a page that runs in the browser: an oval table with the seats ro
 hero at the bottom), stacks and bets in big blinds or dollars, the pot and board in the
 middle, and an action bar grouped by street. Back/Next, the arrow keys, Home/End, or
 clicking an action move between frames without a round trip to the server.
+
+Beside the table is the hand history as text, in the PokerStars layout most tools use. It
+shows only what was known at the current frame: seats, blinds, the hero's cards, the action
+so far and the board dealt so far. Shown cards, winnings and the summary appear on the
+result frame.
 """
 
 from __future__ import annotations
@@ -12,7 +17,10 @@ from __future__ import annotations
 import html
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
+
+from replay_buffer.equity import describe
 
 STREETS = ("preflop", "flop", "turn", "river")
 BOARD_SIZE = {"preflop": 0, "flop": 3, "turn": 4, "river": 5}
@@ -33,15 +41,22 @@ class Frame:
     actor: str | None = None  # who just acted
     action: int | None = None  # index into the action bar
     result: dict[str, int] = field(default_factory=dict)  # net per player, final frame only
+    lines: int = 0  # how many hand-history lines are known at this frame
 
 
 def frames(
-    players: list[dict[str, Any]], actions: list[dict[str, Any]], board: list[str]
-) -> tuple[list[Frame], list[dict[str, Any]]]:
-    """Table states through the hand, and the action bar (one chip per action after the blinds).
+    players: list[dict[str, Any]],
+    actions: list[dict[str, Any]],
+    board: list[str],
+    meta: dict[str, Any] | None = None,
+) -> tuple[list[Frame], list[dict[str, Any]], list[str]]:
+    """Table states through the hand, the action bar (one chip per action after the blinds),
+    and the hand history as text lines (each frame says how many of them it shows).
 
-    ``players``: name, position, start_stack, net, uncalled. ``actions``: street, player,
-    type_name, amount, amount_to, is_allin, in order. ``board``: all known board cards.
+    ``players``: name, seat, position, start_stack, hole_cards, is_hero, win, net, uncalled.
+    ``actions``: street, player, type_name, amount, amount_to, facing, is_allin, in order.
+    ``board``: all known board cards. ``meta`` (for the history header and summary):
+    gamecode, tablename, tablesize, sb, bb, startdate, dealer_seat, total_pot, rake.
     """
     stacks = {p["name"]: int(p["start_stack"]) for p in players}
     pos = {p["name"]: _text(p["position"]) for p in players}
@@ -51,10 +66,11 @@ def frames(
     allin: list[str] = []
     out: list[Frame] = []
     bar: list[dict[str, Any]] = []
+    log: list[str] = []
 
     def snap(street: str, label: str, shown: int, **kw: Any) -> None:
         out.append(Frame(street, label, dict(stacks), dict(bets), pot, board[:shown],
-                         list(folded), list(allin), **kw))  # fmt: skip
+                         list(folded), list(allin), lines=len(log), **kw))  # fmt: skip
 
     def gather() -> None:
         nonlocal pot
@@ -71,10 +87,16 @@ def frames(
         if a["is_allin"]:
             allin.append(who)
 
+    log += _header(players, meta)
     blinds = [a for a in actions if a["street"] == "blinds"]
     rest = [a for a in actions if a["street"] != "blinds"]
     for a in blinds:
         apply(a)
+        log.append(_action_line(a))
+    log.append("*** HOLE CARDS ***")
+    for p in players:
+        if p["is_hero"] and _text(p["hole_cards"]):
+            log.append(f"Dealt to {p['name']} [{_text(p['hole_cards'])}]")
     snap("preflop", "Blinds posted", 0)
 
     street = "preflop"
@@ -82,8 +104,10 @@ def frames(
         if a["street"] != street:
             gather()
             street = a["street"]
+            log.append(_street_line(street, board))
             snap(street, f"{street.capitalize()} dealt", BOARD_SIZE[street])
         apply(a)
+        log.append(_action_line(a))
         verb = VERBS[a["type_name"]]
         amount = int(a["amount_to"]) if a["type_name"] in ("bet", "raise") else int(a["amount"])
         bar.append({"street": street, "pos": pos[a["player"]], "player": a["player"],
@@ -96,21 +120,96 @@ def frames(
     # all-in runout: deal what's left of the board street by street
     for s in STREETS[STREETS.index(street) + 1 :]:
         if len(board) >= BOARD_SIZE[s]:
+            log.append(_street_line(s, board))
             snap(s, f"{s.capitalize()} dealt", BOARD_SIZE[s])
     # result: uncalled bets back, winnings paid out
     uncalled = sum(int(p.get("uncalled") or 0) for p in players)
     pot -= uncalled  # the uncalled bet went back; what's left is the pot that was won
     for p in players:
         stacks[p["name"]] = int(p["start_stack"]) + int(p["net"])
+    log += _result_lines(players, folded, board, meta)
     snap("showdown", "Result", len(board),
          result={p["name"]: int(p["net"]) for p in players if _text(p["position"])})  # fmt: skip
-    return out, bar
+    return out, bar, log
+
+
+# ------------------------------------------------------------ hand-history text
+
+
+def _usd(cents: int | float) -> str:
+    return f"${cents / 100:.2f}"
+
+
+def _header(players: list[dict[str, Any]], meta: dict[str, Any] | None) -> list[str]:
+    lines: list[str] = []
+    if meta:
+        when = datetime.fromisoformat(str(meta["startdate"])).strftime("%Y/%m/%d %H:%M:%S")
+        table = str(meta["tablename"]).split(",")[0]
+        lines += [
+            f"Hand #{meta['gamecode']}: Hold'em No Limit ({_usd(meta['sb'])}/{_usd(meta['bb'])})"
+            f" - {when}",
+            f"Table '{table}' {meta['tablesize']}-max Seat #{meta['dealer_seat']} is the button",
+        ]
+    for p in sorted(players, key=lambda p: p["seat"]):
+        out = "" if _text(p["position"]) else " is sitting out"
+        lines.append(f"Seat {p['seat']}: {p['name']} ({_usd(p['start_stack'])} in chips){out}")
+    return lines
+
+
+def _action_line(a: dict[str, Any]) -> str:
+    who, kind = a["player"], a["type_name"]
+    amount, to = int(a["amount"]), int(a["amount_to"])
+    text = {
+        "post_sb": f"posts small blind {_usd(amount)}",
+        "post_bb": f"posts big blind {_usd(amount)}",
+        "fold": "folds",
+        "check": "checks",
+        "call": f"calls {_usd(amount)}",
+        "bet": f"bets {_usd(amount)}",
+        "raise": f"raises {_usd(to - int(a['facing']))} to {_usd(to)}",
+    }[kind]
+    return f"{who}: {text}" + (" and is all-in" if a["is_allin"] else "")
+
+
+def _street_line(street: str, board: list[str]) -> str:
+    if street == "flop":
+        return f"*** FLOP *** [{' '.join(board[:3])}]"
+    n = BOARD_SIZE[street]
+    return f"*** {street.upper()} *** [{' '.join(board[: n - 1])}] [{board[n - 1]}]"
+
+
+def _result_lines(
+    players: list[dict[str, Any]], folded: list[str], board: list[str],
+    meta: dict[str, Any] | None,
+) -> list[str]:  # fmt: skip
+    lines = [f"Uncalled bet ({_usd(p['uncalled'])}) returned to {p['name']}"
+             for p in players if int(p.get("uncalled") or 0) > 0]  # fmt: skip
+    live = [p for p in players if _text(p["position"]) and p["name"] not in folded]
+    if len(live) >= 2:
+        lines.append("*** SHOW DOWN ***")
+        for p in live:
+            cards = _text(p["hole_cards"]).split()
+            if cards:
+                words = f" ({describe(cards + board)})" if len(cards + board) >= 5 else ""
+                lines.append(f"{p['name']}: shows [{' '.join(cards)}]{words}")
+            else:
+                lines.append(f"{p['name']}: mucks hand")
+    for p in players:
+        if int(p.get("win") or 0) > 0:
+            lines.append(f"{p['name']} collected {_usd(p['win'])} from pot")
+    lines.append("*** SUMMARY ***")
+    if meta:
+        lines.append(f"Total pot {_usd(meta['total_pot'])} | Rake {_usd(meta['rake'])}")
+    if board:
+        lines.append(f"Board [{' '.join(board)}]")
+    return lines
 
 
 def render(
     players: list[dict[str, Any]],
     frames_: list[Frame],
     bar: list[dict[str, Any]],
+    log: list[str],
     bb: int,
     c: dict[str, str],
     hero_cards_only: bool = False,
@@ -133,6 +232,7 @@ def render(
         ],
         "frames": [f.__dict__ for f in frames_],
         "bar": bar,
+        "log": log,
         "bb": bb,
         "heroOnly": hero_cards_only,
     }
@@ -166,9 +266,13 @@ _TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink);background:transparent;
   user-select:none;outline:none}
-.wrap{display:flex;flex-direction:column;gap:10px;max-width:960px;margin:0 auto}
-.table{position:relative;width:100%;max-width:820px;margin:0 auto;height:410px}
-.felt{position:absolute;left:9%;right:9%;top:17%;bottom:13%;border-radius:999px;background:radial-gradient(
+.wrap{display:flex;flex-direction:column;gap:10px;max-width:1200px;margin:0 auto}
+.main{display:flex;gap:12px;align-items:stretch}
+.hh{flex:0 0 340px;height:410px;margin:0;overflow:auto;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--seat-bg);color:var(--ink2);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;user-select:text}
+.hh .cur{color:var(--ink);font-weight:700;background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:3px}
+.hh .st{color:var(--muted)}
+.table{position:relative;flex:1;min-width:0;max-width:820px;height:410px}
+.felt{position:absolute;left:12%;right:12%;top:17%;bottom:13%;border-radius:999px;background:radial-gradient(
   ellipse at center,color-mix(in srgb,var(--felt) 88%,#fff) 0%,var(--felt) 70%);border:10px solid var(--rail);
   box-shadow:inset 0 0 30px rgba(0,0,0,.35)}
 .center{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);text-align:center}
@@ -220,9 +324,9 @@ body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink
 .chipb.bet,.chipb.raise{background:var(--aggr)}.chipb.allin{background:var(--allin)}
 .chipb.future{opacity:.35}.chipb.now{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
 .chipb .p{font-weight:700;margin-right:4px}
-</style></head><body tabindex="0"><div class="wrap">
+</style></head><body tabindex="0"><div class="wrap"><div class="main">
 <div class="table" id="table"><div class="felt"></div><div class="center"><div class="pot" id="pot"></div>
-<div class="board" id="board"></div></div></div>
+<div class="board" id="board"></div></div></div><pre class="hh" id="hh"></pre></div>
 <div class="controls"><button id="first" title="Start (Home)">«</button><button id="prev" title="Back (←)">◀ Back</button>
 <div class="lbl" id="lbl"></div><button id="next" title="Next (→)">Next ▶</button>
 <button id="last" title="End (End)">»</button><div class="unit"><button id="ubb">bb</button><button id="uusd">$</button></div></div>
@@ -252,7 +356,7 @@ function draw() {
   const t = document.getElementById("table");
   t.querySelectorAll(".seat,.wager,.btn-d").forEach(e => e.remove());
   D.seats.forEach((s, k) => {
-    const [x, y] = place(k, 44, 37), [bx, by] = place(k, 27, 21);
+    const [x, y] = place(k, 40, 37), [bx, by] = place(k, 27, 21);
     const el = document.createElement("div");
     const cls = ["seat"]; if (s.hero) cls.push("hero"); if (f.actor === s.name) cls.push("actor");
     if (!s.dealt || f.folded.includes(s.name)) cls.push("folded");
@@ -284,6 +388,14 @@ function draw() {
     `Pot <b>${fmt(f.pot + inFront)}</b>`;
   const shown = f.board.map(cd => card(cd)).join("");
   document.getElementById("board").innerHTML = shown + (f.street === "preflop" ? "" : "");
+  const esc = t => t.replace(/[&<>]/g, ch => "&#" + ch.charCodeAt(0) + ";");
+  const shownLines = D.log.slice(0, f.lines);
+  const hh = document.getElementById("hh");
+  hh.innerHTML = shownLines.map((t, k) => {
+    const cls = k === shownLines.length - 1 && i > 0 ? "cur" : t.startsWith("***") ? "st" : "";
+    return cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t);
+  }).join("\n");
+  hh.scrollTop = hh.scrollHeight;
   document.getElementById("lbl").textContent = `${f.label}  ·  ${i + 1} / ${D.frames.length}`;
   document.getElementById("prev").disabled = document.getElementById("first").disabled = i === 0;
   document.getElementById("next").disabled = document.getElementById("last").disabled = last;

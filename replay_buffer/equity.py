@@ -109,3 +109,34 @@ def _equity(holes: tuple[tuple[str, ...], ...], board: tuple[str, ...]) -> tuple
             shares[i] += 1 / len(winners)
         n += 1
     return tuple(x / n for x in shares)
+
+
+_NAME = ("Deuce", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen",
+         "King", "Ace")  # fmt: skip
+_PLURAL = tuple("Sixes" if n == "Six" else n + "s" for n in _NAME)
+
+
+def describe(cards: Iterable[str]) -> str:
+    """The hand in hand-history words, e.g. "two pair, Eights and Fives"."""
+    cat, *r = strength(cards)
+    if cat == 8:
+        return "a Royal Flush" if r[0] == 12 else f"a straight flush, {_low(r[0])} to {_NAME[r[0]]}"
+    if cat == 7:
+        return f"four of a kind, {_PLURAL[r[0]]}"
+    if cat == 6:
+        return f"a full house, {_PLURAL[r[0]]} full of {_PLURAL[r[1]]}"
+    if cat == 5:
+        return f"a flush, {_NAME[r[0]]} high"
+    if cat == 4:
+        return f"a straight, {_low(r[0])} to {_NAME[r[0]]}"
+    if cat == 3:
+        return f"three of a kind, {_PLURAL[r[0]]}"
+    if cat == 2:
+        return f"two pair, {_PLURAL[r[0]]} and {_PLURAL[r[1]]}"
+    if cat == 1:
+        return f"a pair of {_PLURAL[r[0]]}"
+    return f"high card {_NAME[r[0]]}"
+
+
+def _low(high: int) -> str:
+    return "Ace" if high == 3 else _NAME[high - 4]  # the wheel runs Ace to Five

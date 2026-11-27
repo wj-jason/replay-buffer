@@ -238,7 +238,7 @@ def hand_actions(con: sqlite3.Connection, gamecode: int) -> pd.DataFrame:
 
 def hand_row(con: sqlite3.Connection, gamecode: int) -> dict[str, Any]:
     cur = con.execute(
-        "SELECT h.*, s.tablename FROM hands h JOIN sessions s USING (sessioncode)"
+        "SELECT h.*, s.tablename, s.tablesize FROM hands h JOIN sessions s USING (sessioncode)"
         " WHERE gamecode = ?",
         (gamecode,),
     )

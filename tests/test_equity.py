@@ -61,3 +61,21 @@ def test_deterministic() -> None:
 def test_rejects_duplicates() -> None:
     with pytest.raises(ValueError, match="duplicate"):
         equity([("Ah", "Ad"), ("Ah", "Kd")])
+
+
+@pytest.mark.parametrize(
+    ("cards", "words"),
+    [
+        ("8h Jc 4c 8c 3s 5h 5s", "two pair, Eights and Fives"),
+        ("3c 3h 4c 8c 3s 5h 5s", "a full house, Threes full of Fives"),
+        ("Ah 2d 3c 4s 5h 9c Kd", "a straight, Ace to Five"),
+        ("As Ks Qs Js Ts 2d 3c", "a Royal Flush"),
+        ("6h 6d Kc 8s 2c 3d 9h", "a pair of Sixes"),
+        ("Ah Kd 9c 7s 2c 3d 5h", "high card Ace"),
+        ("2h 7h 9h Jh Kh As Ad", "a flush, King high"),
+    ],
+)
+def test_describe(cards: str, words: str) -> None:
+    from replay_buffer.equity import describe
+
+    assert describe(cards.split()) == words

@@ -512,8 +512,9 @@ def replayer(con: sqlite3.Connection, gamecode: int, c: dict[str, str]) -> None:
     )
     board = " ".join(x for x in (h["board_flop"], h["board_turn"], h["board_river"]) if x)
     plist = players.to_dict("records")
-    frames, bar = replayer_view.frames(plist, actions.to_dict("records"), board.split())
-    page = replayer_view.render(plist, frames, bar, int(h["bb"]), c)
+    meta = h | {"gamecode": gamecode}
+    frames, bar, log = replayer_view.frames(plist, actions.to_dict("records"), board.split(), meta)
+    page = replayer_view.render(plist, frames, bar, log, int(h["bb"]), c)
     components.html(page, height=610)
 
 
