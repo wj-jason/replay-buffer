@@ -120,10 +120,15 @@ def stat_row(df: pd.DataFrame) -> dict[str, float]:
     showdowns = int(df["went_to_showdown"].sum()) if n else 0
     won = df["win"] > 0 if n else pd.Series(dtype=bool)
     post = int(df["post_agg"].sum() + df["post_call"].sum() + df["post_fold"].sum()) if n else 0
+    per_session = df.groupby("sessioncode")["net"].sum() if n else pd.Series(dtype=float)
     return {
         "hands": n,
+        "hands_won": int(won.sum()) if n else 0,
+        "sessions": len(per_session),
+        "sessions_won": int((per_session > 0).sum()),
         "net": df["net"].sum() / 100 if n else 0.0,
         "bb100": df["net_bb"].sum() / n * 100 if n else 0.0,
+        "c100": df["net"].sum() / n if n else 0.0,  # dollars per 100 hands
         "vpip": df["vpip"].mean() * 100 if n else 0.0,
         "pfr": df["pfr"].mean() * 100 if n else 0.0,
         "three_bet": df["three_bet"].mean() * 100 if n else 0.0,
@@ -139,7 +144,7 @@ def stat_row(df: pd.DataFrame) -> dict[str, float]:
 
 
 def summary(df: pd.DataFrame) -> dict[str, float]:
-    return stat_row(df) | {"sessions": df["sessioncode"].nunique() if len(df) else 0}
+    return stat_row(df)
 
 
 def stat_table(df: pd.DataFrame, key: str) -> pd.DataFrame:

@@ -103,3 +103,11 @@ def test_groupings_add_up(con: sqlite3.Connection) -> None:
     for table in (stats.by_stake(df), stats.by_date(df), stats.by_session(df)):
         assert table["hands"].sum() == 6
         assert table["net"].sum() == pytest.approx(-5.70)
+
+
+def test_won_counts(con: sqlite3.Connection) -> None:
+    df = stats.hero_hands(con)
+    s = stats.stat_row(df)
+    assert s["hands_won"] == int((df["win"] > 0).sum())
+    assert (s["sessions"], s["sessions_won"]) == (2, 1)  # +0.19 and -5.89
+    assert s["c100"] == pytest.approx(-5.70 / 6 * 100)

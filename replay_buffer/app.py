@@ -32,21 +32,29 @@ _LIGHT = {
     "ink": "#0b0b0b", "ink2": "#52514e", "muted": "#898781", "grid": "#e1e0d9",
     "axis": "#c3c2b7", "card_bg": "#ffffff", "card_border": "rgba(11,11,11,0.15)",
     "red_suit": "#d03b3b", "up": "#008300", "down": "#d03b3b",
+    "up_bg": "rgba(0,131,0,0.07)", "down_bg": "rgba(208,59,59,0.07)", "panel": "rgba(11,11,11,0.035)",
 }  # fmt: skip
 _DARK = {
     "s1": "#3987e5", "s2": "#d95926", "s3": "#199e70", "pos": "#3987e5", "neg": "#e66767",
     "ink": "#f0efec", "ink2": "#c3c2b7", "muted": "#898781", "grid": "#2c2c2a",
     "axis": "#383835", "card_bg": "#262624", "card_border": "rgba(255,255,255,0.15)",
     "red_suit": "#e66767", "up": "#3fb950", "down": "#f47067",
+    "up_bg": "rgba(63,185,80,0.10)", "down_bg": "rgba(244,112,103,0.10)", "panel": "rgba(255,255,255,0.04)",
 }  # fmt: skip
 SUITS = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
+BASIC = ("hands", "hands_won", "sessions", "sessions_won", "net", "bb100", "c100")
+ADVANCED = ("hands", "net", "bb100", "vpip", "pfr", "three_bet", "wtsd", "wsd", "wwsf", "afq")
 PERIODS = ("All time", "Today", "Yesterday", "Last 7 days", "Last 30 days", "This month",
            "This year", "Custom range")  # fmt: skip
 # Grid columns: stat key -> (header, format, help)
 STAT_COLUMNS: dict[str, tuple[str, str, str]] = {
     "hands": ("Hands", "{:,.0f}", "Hands played"),
+    "hands_won": ("Hands Won", "", "Hands where you won chips, and their share of hands"),
+    "sessions": ("Sessions", "{:,.0f}", "Table sessions (one per hand-history file)"),
+    "sessions_won": ("Sessions Won", "", "Sessions that finished up, and their share"),
     "net": ("Won $", "money", "Net won after rake"),
-    "bb100": ("bb/100", "{:,.1f}", "Big blinds won per 100 hands"),
+    "bb100": ("bb/100", "{:,.2f}", "Big blinds won per 100 hands"),
+    "c100": ("$/100", "money", "Dollars won per 100 hands"),
     "vpip": ("VPIP", "{:.1f}", "Voluntarily put money in the pot preflop"),
     "pfr": ("PFR", "{:.1f}", "Raised preflop"),
     "three_bet": ("3Bet", "{:.1f}", "Re-raised a preflop raise"),
@@ -102,16 +110,25 @@ def _grid(
     labels: dict[str, str],
     total: dict[str, Any] | None = None,
     height: int | None = None,
+    columns: tuple[str, ...] = ADVANCED,
 ) -> list[int]:
-    """A PokerTracker-style grid: green/red money, an optional bold total row.
+    """A PokerTracker-style grid: rows tinted green/red by result, a bold total row.
 
-    ``labels`` names the leading (non-stat) columns. Returns the selected row positions;
-    the total row, if picked, comes back as ``len(table)``.
+    ``labels`` names the leading (non-stat) columns; ``columns`` picks the stats. Returns
+    the selected row positions; the total row, if picked, comes back as ``len(table)``.
     """  # fmt: skip
-    cols = [k for k in labels if k in table] + [k for k in STAT_COLUMNS if k in table]
+    cols = [k for k in labels if k in table] + [k for k in columns if k in table]
     view = table[cols].copy()
     if total is not None:
         view = pd.concat([view, pd.DataFrame([total])[cols]], ignore_index=True)
+    sign = (pd.concat([table["net"], pd.Series([0.0] * (total is not None))], ignore_index=True)
+            if "net" in table else pd.Series([0.0] * len(view)))  # fmt: skip
+    for k, of in (("hands_won", "hands"), ("sessions_won", "sessions")):
+        if k in view:
+            whole = table[of] if total is None else pd.concat(
+                [table[of], pd.Series([total[of]])], ignore_index=True
+            )  # fmt: skip
+            view[k] = [_count_pct(int(a), int(b)) for a, b in zip(view[k], whole, strict=True)]
     names = labels | {k: v[0] for k, v in STAT_COLUMNS.items()}
     fmt: dict[str, Any] = {}
     for k in cols:
@@ -122,13 +139,18 @@ def _grid(
             fmt[names[k]] = f
     view = view.rename(columns=names)
     styler = view.style.format(fmt, na_rep="")
-    money_cols = [names[k] for k in ("net", "bb100") if k in cols]
+    money_cols = [names[k] for k in ("net", "bb100", "c100") if k in cols]
     styler = styler.map(_signed(c), subset=money_cols)
-    if total is not None:
-        last = len(view) - 1
-        styler = styler.apply(
-            lambda r: ["font-weight: 700" if r.name == last else "" for _ in r], axis=1
-        )
+    last = len(view) - 1 if total is not None else -1
+
+    def row_style(r: pd.Series) -> list[str]:
+        if r.name == last:
+            return ["font-weight: 700"] * len(r)
+        v = sign.iloc[int(str(r.name))]
+        bg = c["up_bg"] if v > 0 else c["down_bg"] if v < 0 else ""
+        return [f"background-color: {bg}" if bg else ""] * len(r)
+
+    styler = styler.apply(row_style, axis=1)
     event = st.dataframe(
         styler,
         hide_index=True,
@@ -143,6 +165,10 @@ def _grid(
         },
     )  # fmt: skip
     return list(event.selection.rows) if event and event.selection else []
+
+
+def _count_pct(n: int, of: int) -> str:
+    return f"{n:,} ({n / of:.1%})" if of else f"{n:,}"
 
 
 # ------------------------------------------------------------ charts
@@ -160,16 +186,32 @@ def _axis_config(chart: alt.LayerChart, c: dict[str, str]) -> alt.LayerChart:
     )  # fmt: skip
 
 
-def winnings_chart(df: pd.DataFrame, c: dict[str, str], unit: str) -> alt.LayerChart:
-    """Net won (green), showdown (blue) and non-showdown (red) winnings against hands played."""
+def winnings_chart(
+    df: pd.DataFrame,
+    c: dict[str, str],
+    unit: str,
+    series: tuple[str, ...] = stats.SERIES,
+    height: int = 380,
+) -> alt.LayerChart:
+    """Net won (green), showdown (blue) and non-showdown (red) winnings against hands played.
+
+    With one series there's no legend or line label: the panel title names it.
+    """  # fmt: skip
     data = stats.cumulative(df, unit)
+    data = data[data["series"].isin(series)]
+    single = len(series) == 1
     fmt = "$,.2f" if unit == "$" else ",.1f"
     color = alt.Color(
         "series:N",
         scale=alt.Scale(domain=list(stats.SERIES), range=[c["s3"], c["s1"], c["s2"]]),
-        legend=alt.Legend(title=None),
+        legend=None if single else alt.Legend(title=None),
     )
-    x = alt.X("hand_index:Q", title="Hands", axis=alt.Axis(tickMinStep=1, grid=False))
+    x = alt.X(
+        "hand_index:Q",
+        title="Hands",
+        axis=alt.Axis(tickMinStep=1, grid=False),
+        scale=alt.Scale(domain=[0, int(data["hand_index"].max())], nice=False),
+    )
     title = "Winnings ($)" if unit == "$" else "Winnings (big blinds)"
     y = alt.Y("value:Q", title=title, axis=alt.Axis(format=fmt))
     base = alt.Chart(data).encode(x=x)
@@ -181,7 +223,7 @@ def winnings_chart(df: pd.DataFrame, c: dict[str, str], unit: str) -> alt.LayerC
     )
     wide = data.pivot(index="hand_index", columns="series", values="value").reset_index()
     tooltip = [alt.Tooltip("hand_index:Q", title="Hand")] + [
-        alt.Tooltip(f"{s}:Q", title=s, format=fmt) for s in stats.SERIES
+        alt.Tooltip(f"{s}:Q", title=s, format=fmt) for s in series
     ]
     rule = (
         alt.Chart(wide)
@@ -201,7 +243,8 @@ def winnings_chart(df: pd.DataFrame, c: dict[str, str], unit: str) -> alt.LayerC
         .mark_text(align="left", dx=8, fontSize=11, color=c["ink2"])
         .encode(x=x, y=y, text="series:N")
     )
-    chart = alt.LayerChart(layer=[zero, lines, points, rule, labels], height=380)
+    layers = [zero, lines, points, rule] + ([] if single else [labels])
+    chart = alt.LayerChart(layer=layers, height=height)
     return _axis_config(chart, c)
 
 
@@ -262,44 +305,29 @@ def _cards_html(cards: str | None, c: dict[str, str], n: int = 2, big: bool = Fa
 
 
 def results_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) -> None:
+    """PokerTracker's Results view: overview figures and graph on top, the grid below."""
     s = stats.summary(df)
-    st.caption(
-        f"{s['hands']:,} hands in {s['sessions']} sessions"
-        + (" · small sample: the percentages swing a lot until a few thousand hands"
-           if s["hands"] < 1000 else "")
-    )  # fmt: skip
-    group = st.segmented_control(
-        "Group by", ["Stakes", "Position", "Session", "Date"], default="Stakes",
-        key="group", label_visibility="collapsed",
-    ) or "Stakes"  # fmt: skip
-    total = {"stake": "Total", "position": "Total", "date": "Total", "started": "Total"} | s
-    if group == "Stakes":
-        table, labels = stats.by_stake(df), {"stake": "Stakes"}
-        rows = _grid(table, c, "g-stake", labels, total)
-        stake = df["sb"].map(stats.dollars) + "/" + df["bb"].map(stats.dollars)
-        pick = lambda row: df[stake == row["stake"]]  # noqa: E731
-    elif group == "Position":
-        table, labels = stats.by_position(df), {"position": "Position"}
-        rows = _grid(table, c, "g-pos", labels, total)
-        pick = lambda row: df[df["position"] == row["position"]]  # noqa: E731
-    elif group == "Session":
-        table = stats.by_session(df)
-        table["started"] = table["started"].dt.strftime("%Y-%m-%d %H:%M")
-        table["minutes"] = table["minutes"].round().astype(int)
-        labels = {"started": "Started", "minutes": "Minutes", "table": "Table", "stake": "Stakes"}
-        rows = _grid(
-            table,
-            c,
-            "g-ses",
-            labels,
-            total | {"minutes": table["minutes"].sum(), "table": "", "stake": ""},
+    left, right = st.columns([1, 2.2])
+    with left, st.container(border=True, height=430):
+        overview_panel(s, c)
+    with right, st.container(border=True, height=430):
+        st.altair_chart(
+            winnings_chart(df, c, "$", series=("Net won",), height=360), width="stretch"
         )
-        pick = lambda row: df[df["sessioncode"] == row["sessioncode"]]  # noqa: E731
-    else:
-        table, labels = stats.by_date(df), {"date": "Date"}
-        rows = _grid(table, c, "g-date", labels, total)
-        day = df["startdate"].dt.strftime("%Y-%m-%d")
-        pick = lambda row: df[day == row["date"]]  # noqa: E731
+
+    with st.container(border=True):
+        bar_left, bar_right = st.columns([1, 2])
+        mode = bar_left.segmented_control(
+            "Columns", ["Basic", "Advanced"], default="Basic", key="cols",
+            label_visibility="collapsed",
+        ) or "Basic"  # fmt: skip
+        with bar_right, st.container(horizontal=True, horizontal_alignment="right"):
+            group = st.segmented_control(
+                "Group by", ["By Stake", "By Position", "By Session", "By Date"],
+                default="By Stake", key="group", label_visibility="collapsed",
+            ) or "By Stake"  # fmt: skip
+        columns = BASIC if mode == "Basic" else ADVANCED
+        rows, table, labels, pick = _results_grid(df, c, group, s, columns)
 
     if not rows:
         st.caption("Pick a row to see its hands.")
@@ -308,9 +336,81 @@ def results_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) ->
         subset, name = df, "all"
     else:
         row = table.iloc[rows[0]]
-        subset, name = pick(row), f"{group.lower()} {row[next(iter(labels))]}"
+        subset, name = pick(row), f"{group[3:].lower()} {row[next(iter(labels))]}"
     st.subheader(f"Hands · {name}")
     hand_list(con, subset, c, key=f"hl-{group}")
+
+
+def _results_grid(
+    df: pd.DataFrame,
+    c: dict[str, str],
+    group: str,
+    s: dict[str, Any],
+    columns: tuple[str, ...],
+) -> tuple[list[int], pd.DataFrame, dict[str, str], Any]:
+    """The grid for one grouping: (selected rows, table, label columns, row -> its hands)."""  # fmt: skip
+    if group == "By Session":
+        table = stats.by_session(df)
+        table["started"] = table["started"].dt.strftime("%Y-%m-%d %H:%M")
+        table["minutes"] = table["minutes"].round().astype(int)
+        labels = {"started": "Started", "minutes": "Minutes", "table": "Table", "stake": "Stakes"}
+        total = s | {"started": f"{len(table)} Sessions", "minutes": table["minutes"].sum(),
+                     "table": "", "stake": ""}  # fmt: skip
+        rows = _grid(table, c, "g-ses", labels, total, columns=columns)
+        return rows, table, labels, lambda r: df[df["sessioncode"] == r["sessioncode"]]
+    if group == "By Position":
+        table, labels = stats.by_position(df), {"position": "Position"}
+        key_values = df["position"]
+        col, noun = "position", "Positions"
+    elif group == "By Date":
+        table, labels = stats.by_date(df), {"date": "Date"}
+        key_values = df["startdate"].dt.strftime("%Y-%m-%d")
+        col, noun = "date", "Days"
+    else:
+        table, labels = stats.by_stake(df), {"stake": "Stake"}
+        key_values = df["sb"].map(stats.dollars) + "/" + df["bb"].map(stats.dollars)
+        col, noun = "stake", "Stakes"
+    total = s | {col: f"{len(table)} {noun}"}
+    rows = _grid(table, c, f"g-{col}", labels, total, columns=columns)
+    return rows, table, labels, lambda r: df[key_values == r[col]]
+
+
+def overview_panel(s: dict[str, Any], c: dict[str, str]) -> None:
+    """Headline figures as label / value rows, like PokerTracker's Overview box."""
+
+    def signed(v: float, text: str) -> str:
+        color = c["up"] if v > 0 else c["down"] if v < 0 else c["ink"]
+        return f'<span style="color:{color}">{text}</span>'
+
+    player = st.session_state.get("player_label", "")
+    rows = [
+        ("Player", html.escape(player)),
+        ("Won $", signed(s["net"], _money(s["net"]))),
+        ("Hands", f"{s['hands']:,}"),
+        ("Hands Won", _count_pct(s["hands_won"], s["hands"])),
+        ("Sessions", f"{s['sessions']:,}"),
+        ("Sessions Won", _count_pct(s["sessions_won"], s["sessions"])),
+        ("bb/100", signed(s["bb100"], f"{s['bb100']:,.2f}")),
+        ("$/100", signed(s["c100"], _money(s["c100"]))),
+        ("VPIP / PFR", f"{s['vpip']:.1f} / {s['pfr']:.1f}"),
+        ("W$WSF", f"{s['wwsf']:.1f}"),
+    ]
+    body = "".join(
+        f'<tr style="background:{c["panel"] if i % 2 else "transparent"};border:none">'
+        f'<td style="padding:.28rem .5rem;border:none;color:{c["ink2"]}">{k}</td>'
+        f'<td style="padding:.28rem .5rem;border:none;text-align:right;'
+        f'font-variant-numeric:tabular-nums">{v}</td></tr>'
+        for i, (k, v) in enumerate(rows)
+    )
+    note = ("<div style='margin-top:.4rem;font-size:.78rem;color:" + c["muted"] + "'>"
+            "Small sample: rates swing a lot until a few thousand hands.</div>"
+            if s["hands"] < 1000 else "")  # fmt: skip
+    st.markdown(
+        f'<div style="font-size:.8rem;color:{c["muted"]};margin-bottom:.25rem">Overview</div>'
+        f'<table style="width:100%;border-collapse:collapse;border:none;font-size:.9rem">{body}</table>'
+        + note,
+        unsafe_allow_html=True,
+    )
 
 
 def graphs_tab(df: pd.DataFrame, c: dict[str, str]) -> None:
@@ -529,6 +629,7 @@ def sidebar(con: sqlite3.Connection, sources: Sources) -> pd.DataFrame:
     hero = sb.selectbox("Player", players, key="hero") if len(players) > 1 else None
     if len(players) == 1:
         sb.caption(f"Player: **{players[0]}**")
+    st.session_state["player_label"] = hero or ", ".join(players)
 
     sb.subheader("Filters")
     stake_rows = con.execute(

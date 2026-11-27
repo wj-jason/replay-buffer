@@ -23,7 +23,7 @@ Open **http://localhost:8501** and bookmark it. To start the dashboard by hand i
 
 The layout follows PokerTracker's View Stats. The **sidebar** filters apply to every tab: game (cash or tournament), player, stakes, date, position, showdown and result. With **Live updates** on, the page reloads by itself within about 10 seconds of a new hand being imported; turn it off to keep the page still. **Import now** imports straight away (useful if the watcher isn't running), and any file that fails to import is listed under it.
 
-- **Results:** a stat grid grouped by stakes, position, session or date, with a total row. The columns are Hands, Won $, bb/100, VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF% and AFq (hover a header for its definition). Pick a row to list its hands, then pick a hand to replay it.
+- **Results:** PokerTracker's overview. Key figures sit top left, the winnings graph top right, and a grid below it. The grid groups by stake, position, session or date, tints rows green or red by result, and ends with a total row. **Basic** shows hands and sessions won, Won $, bb/100 and $/100; **Advanced** shows VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF% and AFq (hover a header for its definition). Pick a row to list its hands, then pick a hand to replay it.
 - **Graphs:** winnings over hands in dollars or big blinds. Net won is green, showdown winnings blue and non-showdown winnings red. Below that is bb/100 by position.
 - **Hands:** every hand, oldest first so new ones arrive at the bottom, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to step through it. To link straight to a hand, use `/hands?hand=<gamecode>`.
 
