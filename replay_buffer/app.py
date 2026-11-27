@@ -214,6 +214,7 @@ def winnings_chart(
     by_sign: bool = False,
     title: str | None = None,
     box: list[str] | None = None,
+    adj: bool = False,
 ) -> alt.LayerChart:
     """Winnings against hands played, styled after PokerTracker's graph.
 
@@ -221,9 +222,12 @@ def winnings_chart(
     as step lines, the amount axis on the right, the legend below, and ``box`` lines as a
     figures box to the right of the plot. With one series there's no legend: the panel
     title names it, and ``by_sign`` draws the line green above zero and red below instead.
+    ``adj`` adds the all-in adjusted line (gold) to that one-series graph.
     """  # fmt: skip
-    data = stats.cumulative(df, unit)
+    every = stats.cumulative(df, unit)
+    data = every
     data = data[data["series"].isin(series)]
+    adj_data = every[every["series"] == "All-in adj."] if adj else every.iloc[0:0]
     single = len(series) == 1
     fmt = "$,.2f" if unit == "$" else ",.1f"
     domain = list(stats.SERIES)
@@ -270,9 +274,11 @@ def winnings_chart(
     hover = alt.selection_point(
         fields=["hand_index"], nearest=True, on="pointerover", empty=False, clear="pointerout"
     )
-    wide = data.pivot(index="hand_index", columns="series", values="value").reset_index()
+    shown = pd.concat([data, adj_data])
+    wide = shown.pivot(index="hand_index", columns="series", values="value").reset_index()
     tooltip = [alt.Tooltip("hand_index:Q", title="Hand")] + [
-        alt.Tooltip(f"{s}:Q", title=s, format=fmt) for s in series
+        alt.Tooltip(f"{s}:Q", title=s, format=fmt)
+        for s in (*series, *(["All-in adj."] if adj else []))
     ]
     rule = (
         alt.Chart(wide)
@@ -287,6 +293,9 @@ def winnings_chart(
         .transform_filter(hover)
     )
     layers: list[Any] = [zero, lines, points, rule]
+    if adj:
+        adj_line = alt.Chart(adj_data).mark_line(strokeWidth=1.5, color=c["gold"]).encode(x=x, y=y)
+        layers.insert(1, adj_line)  # under the net won line
     gutter = 64  # room for the amount labels on the right axis
     w = 170  # figures box width; it sits beside the plot so it never covers a line
     if box:
@@ -346,7 +355,7 @@ def results_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) ->
         overview_panel(s, c)
     with right, st.container(border=True, height=430):
         st.altair_chart(
-            winnings_chart(df, c, "$", series=("Net won",), height=360, by_sign=True),
+            winnings_chart(df, c, "$", series=("Net won",), height=360, by_sign=True, adj=True),
             width="stretch",
         )
 
