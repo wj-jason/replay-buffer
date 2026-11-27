@@ -118,3 +118,19 @@ def test_allin_equity_average(con: sqlite3.Connection) -> None:
     # one all-in in the fixtures: 8h Jc vs 3c 3h, money in on the 4c 8c 3s flop
     assert s["allin_hands"] == 1
     assert s["allin_eq"] == pytest.approx(5.56, abs=0.1)
+
+
+def test_sign_segments_split_at_zero() -> None:
+    seg = stats.sign_segments(pd.Series([0, 1, 2, 3]), pd.Series([0.0, 2.0, -2.0, -1.0]))
+    # 0 -> 2 is up; crosses zero at x = 1.5, shared by both runs; then down
+    assert seg.to_dict("list") == {
+        "x": [0.0, 1.0, 1.5, 1.5, 2.0, 3.0],
+        "y": [0.0, 2.0, 0.0, 0.0, -2.0, -1.0],
+        "segment": [0, 0, 0, 1, 1, 1],
+        "sign": ["up", "up", "up", "down", "down", "down"],
+    }
+
+
+def test_sign_segments_touching_zero_keeps_the_run() -> None:
+    seg = stats.sign_segments(pd.Series([0, 1, 2]), pd.Series([-1.0, 0.0, -1.0]))
+    assert set(seg["sign"]) == {"down"} and seg["segment"].nunique() == 1

@@ -249,3 +249,27 @@ def hand_row(con: sqlite3.Connection, gamecode: int) -> dict[str, Any]:
 
 def dollars(cents: int) -> str:
     return f"${cents / 100:.2f}"
+
+
+def sign_segments(x: pd.Series, y: pd.Series) -> pd.DataFrame:
+    """Split a line into runs above and below zero, for colouring it by sign.
+
+    Returns columns x, y, segment (run number) and sign ("up" or "down"). Where the line
+    crosses zero, a point at y = 0 is inserted and shared by both runs, so they join up.
+    Points exactly at zero take the sign of the run they're in (the start counts as up).
+    """
+    xs, ys = list(map(float, x)), list(map(float, y))
+    rows: list[tuple[float, float, int, str]] = []
+    seg = 0
+    sign = "down" if ys and ys[0] < 0 else "up"
+    for i, (xi, yi) in enumerate(zip(xs, ys, strict=True)):
+        new = "up" if yi > 0 else "down" if yi < 0 else sign
+        if i and new != sign:
+            x0, y0 = xs[i - 1], ys[i - 1]
+            cross = x0 + (xi - x0) * (0 - y0) / (yi - y0) if yi != y0 else xi
+            rows.append((cross, 0.0, seg, sign))
+            seg += 1
+            rows.append((cross, 0.0, seg, new))
+            sign = new
+        rows.append((xi, yi, seg, sign))
+    return pd.DataFrame(rows, columns=["x", "y", "segment", "sign"])

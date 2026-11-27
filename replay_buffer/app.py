@@ -210,10 +210,12 @@ def winnings_chart(
     unit: str,
     series: tuple[str, ...] = stats.SERIES,
     height: int = 380,
+    by_sign: bool = False,
 ) -> alt.LayerChart:
     """Net won (green), showdown (blue) and non-showdown (red) winnings against hands played.
 
-    With one series there's no legend or line label: the panel title names it.
+    With one series there's no legend or line label: the panel title names it. ``by_sign``
+    (one series only) draws the line green above zero and red below instead.
     """  # fmt: skip
     data = stats.cumulative(df, unit)
     data = data[data["series"].isin(series)]
@@ -224,16 +226,30 @@ def winnings_chart(
         scale=alt.Scale(domain=list(stats.SERIES), range=[c["s3"], c["s1"], c["s2"]]),
         legend=None if single else alt.Legend(title=None),
     )
+    x_scale = alt.Scale(domain=[0, int(data["hand_index"].max())], nice=False)
     x = alt.X(
-        "hand_index:Q",
-        title="Hands",
-        axis=alt.Axis(tickMinStep=1, grid=False),
-        scale=alt.Scale(domain=[0, int(data["hand_index"].max())], nice=False),
+        "hand_index:Q", title="Hands", axis=alt.Axis(tickMinStep=1, grid=False), scale=x_scale
     )
     title = "Winnings ($)" if unit == "$" else "Winnings (big blinds)"
     y = alt.Y("value:Q", title=title, axis=alt.Axis(format=fmt))
     base = alt.Chart(data).encode(x=x)
     lines = base.mark_line(strokeWidth=2, interpolate="linear").encode(y=y, color=color)
+    if single and by_sign:
+        segs = stats.sign_segments(data["hand_index"], data["value"])
+        sign_color = alt.Color(
+            "sign:N", scale=alt.Scale(domain=["up", "down"], range=[c["up"], c["down"]]),
+            legend=None,
+        )  # fmt: skip
+        lines = (
+            alt.Chart(segs)
+            .mark_line(strokeWidth=2, interpolate="linear")
+            .encode(x=alt.X("x:Q", scale=x_scale), y=alt.Y("y:Q", title=title, axis=alt.Axis(format=fmt)), color=sign_color,
+                    detail="segment:N")
+        )  # fmt: skip
+    point_color: Any = (
+        alt.condition("datum.value < 0", alt.value(c["down"]), alt.value(c["up"]))
+        if single and by_sign else color
+    )  # fmt: skip
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=c["axis"]).encode(y="y:Q")
 
     hover = alt.selection_point(
@@ -252,7 +268,7 @@ def winnings_chart(
     )  # fmt: skip
     points = (
         base.mark_point(filled=True, size=70, stroke=c["card_bg"], strokeWidth=2)
-        .encode(y=y, color=color, opacity=alt.condition(hover, alt.value(1), alt.value(0)))
+        .encode(y=y, color=point_color, opacity=alt.condition(hover, alt.value(1), alt.value(0)))
         .transform_filter(hover)
     )
     last = data[data["hand_index"] == data["hand_index"].max()]
@@ -330,7 +346,8 @@ def results_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) ->
         overview_panel(s, c)
     with right, st.container(border=True, height=430):
         st.altair_chart(
-            winnings_chart(df, c, "$", series=("Net won",), height=360), width="stretch"
+            winnings_chart(df, c, "$", series=("Net won",), height=360, by_sign=True),
+            width="stretch",
         )
 
     with st.container(border=True):
