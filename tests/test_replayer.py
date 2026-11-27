@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-pytest.importorskip("pandas")
+pd = pytest.importorskip("pandas")
 
 from replay_buffer import replayer, stats  # noqa: E402
 from replay_buffer.config import Sources  # noqa: E402

@@ -470,10 +470,6 @@ def hand_list(
     styler = table.style.format(
         {"Won $": _money, "bb": "{:,.1f}", "All-In Eq%": "{:.1f}"}, na_rep=""
     ).map(_signed(c), subset=["Won $", "bb"])
-    st.caption(
-        f"{len(view)} hands, newest at the bottom · F fold, X check, C call, B bet, R raise"
-        " · pick one to replay"
-    )
     event = st.dataframe(
         styler, hide_index=True, width="stretch", on_select="rerun",
         selection_mode="single-row", key=key, height=min(38 + 35 * len(table), 420),
