@@ -162,7 +162,7 @@ def by_stake(df: pd.DataFrame) -> pd.DataFrame:
 def by_date(df: pd.DataFrame) -> pd.DataFrame:
     df = df.assign(date=df["startdate"].dt.strftime("%Y-%m-%d"))
     out = stat_table(df, "date")
-    return out.sort_values("date", ascending=False).reset_index(drop=True)
+    return out.sort_values("date").reset_index(drop=True)
 
 
 def by_session(df: pd.DataFrame) -> pd.DataFrame:
@@ -176,7 +176,7 @@ def by_session(df: pd.DataFrame) -> pd.DataFrame:
         }
     ).reset_index()
     out = info.merge(stat_table(df, "sessioncode"), on="sessioncode")
-    return out.sort_values("started", ascending=False).reset_index(drop=True)
+    return out.sort_values("started").reset_index(drop=True)  # oldest first, like PT
 
 
 def cumulative(df: pd.DataFrame, unit: str = "$") -> pd.DataFrame:

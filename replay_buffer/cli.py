@@ -21,11 +21,12 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from replay_buffer.config import describe, load_sources
 from replay_buffer.db import connect
-from replay_buffer.ingest import ingest
+from replay_buffer.ingest import FileResult, ingest, watch
 from replay_buffer.money import fmt
 from replay_buffer.parse import ParseError, parse_file
 from replay_buffer.validate import SessionResult, check_session
@@ -98,6 +99,12 @@ def ingest_main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="only print errors and the summary"
     )
+    parser.add_argument(
+        "--watch", action="store_true", help="keep running and import changes as they happen"
+    )
+    parser.add_argument(
+        "--interval", type=float, default=5.0, help="seconds between polls with --watch"
+    )
     args = parser.parse_args(argv)
 
     _setup_logging(logging.WARNING if args.quiet else logging.INFO)
@@ -105,6 +112,15 @@ def ingest_main(argv: list[str] | None = None) -> None:
     views = args.view or list(sources.views)
     db_path = args.db or sources.db
     con = connect(db_path)
+    if args.watch:
+        print(f"watching {', '.join(views)} every {args.interval:g}s -> {db_path}", flush=True)
+        try:
+            watch(con, sources, views, args.interval, report=_report_change)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            con.close()
+        return
     try:
         summary = ingest(con, sources, views, force=args.force)
     finally:
@@ -115,6 +131,12 @@ def ingest_main(argv: list[str] | None = None) -> None:
         f"{summary.hands_new} new hands -> {db_path}"
     )
     sys.exit(1 if summary.failed else 0)
+
+
+def _report_change(f: FileResult) -> None:
+    when = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    what = f"{f.hands_new} new hands" if f.status == "ok" else f"FAILED: {f.message}"
+    print(f"{when} {f.path.name}: {what}", flush=True)
 
 
 def config_main(argv: list[str] | None = None) -> None:

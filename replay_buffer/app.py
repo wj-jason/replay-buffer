@@ -339,7 +339,9 @@ def hand_list(
     link: bool = False,
 ) -> None:
     """Hand grid (newest first) with the hero's actions per street; the picked hand replays below."""  # fmt: skip
-    view = hands.sort_values("start_ts", ascending=False)
+    # Oldest first, like a session log: new hands arrive at the bottom, so live updates don't
+    # shift the rows under a selection.
+    view = hands.sort_values(["start_ts", "gamecode"])
     table = pd.DataFrame(
         {
             "Date": view["startdate"].dt.strftime("%Y-%m-%d %H:%M"),
@@ -359,23 +361,36 @@ def hand_list(
     styler = table.style.format({"Won $": _money, "bb": "{:,.1f}"}).map(
         _signed(c), subset=["Won $", "bb"]
     )
-    st.caption(f"{len(view)} hands · F fold, X check, C call, B bet, R raise · pick one to replay")
+    st.caption(
+        f"{len(view)} hands, newest at the bottom · F fold, X check, C call, B bet, R raise"
+        " · pick one to replay"
+    )
     event = st.dataframe(
         styler, hide_index=True, width="stretch", on_select="rerun",
         selection_mode="single-row", key=key, height=min(38 + 35 * len(table), 420),
     )  # fmt: skip
     rows = event.selection.rows if event and event.selection else []
     if rows:
-        gamecode = int(view.iloc[rows[0]]["gamecode"])
+        gamecode = _picked(key, rows, view["gamecode"])
         if link:
             st.query_params["hand"] = str(gamecode)
     elif link and st.query_params.get("hand", "").isdigit():
         gamecode = int(st.query_params["hand"])  # linkable: /hands?hand=<gamecode>
     elif len(view):
-        gamecode = int(view.iloc[0]["gamecode"])
+        gamecode = int(view.iloc[-1]["gamecode"])  # the latest hand
     else:
         return
     replayer(con, gamecode, c)
+
+
+def _picked(key: str, rows: list[int], ids: pd.Series) -> int:
+    """The picked row's id, kept the same if the rows under the selection change."""
+    state = st.session_state.get(f"{key}-picked")
+    if state and state[0] == tuple(rows) and state[1] in set(ids):
+        return int(state[1])
+    ident = int(ids.iloc[rows[0]])
+    st.session_state[f"{key}-picked"] = (tuple(rows), ident)
+    return ident
 
 
 def replayer(con: sqlite3.Connection, gamecode: int, c: dict[str, str]) -> None:
@@ -550,12 +565,39 @@ def sidebar(con: sqlite3.Connection, sources: Sources) -> pd.DataFrame:
     return df
 
 
+def _data_version(con: sqlite3.Connection) -> tuple[Any, ...]:
+    """Changes whenever an import writes anything."""
+    return tuple(con.execute("SELECT max(last_ingested), count(*) FROM ingested_files").fetchone())
+
+
+def _watch_for_hands(con: sqlite3.Connection, tz: str) -> None:
+    """Every few seconds: if an import wrote something, rerun the whole page."""
+    if _data_version(con) != st.session_state.get("data_version"):
+        st.rerun(scope="app")
+    last = con.execute("SELECT max(last_ingested) FROM ingested_files").fetchone()[0]
+    when = f"{pd.Timestamp(last).tz_convert(tz):%H:%M:%S}" if last else "never"
+    st.caption(f"Live: new hands show up within ~10 s · last import {when}")
+
+
+_live_check = st.fragment(run_every=5)(_watch_for_hands)
+
+
 def import_controls(con: sqlite3.Connection, sources: Sources) -> None:
     sb = st.sidebar
-    last = con.execute("SELECT run_at FROM ingest_log ORDER BY id DESC LIMIT 1").fetchone()
-    when = (f"{pd.Timestamp(last[0]).tz_convert(sources.timezone):%b %d, %H:%M}"
-            if last else "never")  # fmt: skip
-    sb.caption(f"Last import: {when} · imports run every 15 min")
+    st.session_state["data_version"] = _data_version(con)
+    live = sb.toggle(
+        "Live updates", value=True, key="live",
+        help="Reload when new hands are imported. Turn off to keep the page still.",
+    )  # fmt: skip
+    if live:
+        with sb:
+            _live_check(con, sources.timezone)
+    else:
+        last = con.execute("SELECT max(last_ingested) FROM ingested_files").fetchone()[0]
+        when = (
+            f"{pd.Timestamp(last).tz_convert(sources.timezone):%b %d, %H:%M}" if last else "never"
+        )
+        sb.caption(f"Last import: {when}")
     if sb.button("Import now", icon=":material/download:", width="stretch"):
         with sb.status("Importing…") as box:
             writer = connect(sources.db)

@@ -5,12 +5,18 @@ to a session file while the table is open). Each file is parsed, fully validated
 written in its own transaction; a file that fails to parse or validate is recorded
 with status "error" and nothing from it is written. It is retried once it changes
 again, or on ``force``. Safe to run as often as you like.
+
+:func:`watch` polls the folders every few seconds for live updates. It polls rather than
+using filesystem events because from WSL, changes that Windows programs make under /mnt/c
+don't raise inotify events.
 """
 
 from __future__ import annotations
 
 import logging
 import sqlite3
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,7 +56,11 @@ class IngestSummary:
 
 
 def ingest(
-    con: sqlite3.Connection, sources: Sources, views: list[str], force: bool = False
+    con: sqlite3.Connection,
+    sources: Sources,
+    views: list[str],
+    force: bool = False,
+    log_run: bool = True,
 ) -> IngestSummary:
     summary = IngestSummary()
     for view in views:
@@ -59,8 +69,40 @@ def ingest(
             continue
         for path in sources.files(view):
             summary.files.append(ingest_file(con, path, view, sources.timezone, force))
-    _log_run(con, views, summary)
+    if log_run:
+        _log_run(con, views, summary)
     return summary
+
+
+def watch(
+    con: sqlite3.Connection,
+    sources: Sources,
+    views: list[str],
+    interval: float = 5.0,
+    report: Callable[[FileResult], None] | None = None,
+    polls: int | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Import changed files every ``interval`` seconds until interrupted.
+
+    Only polls that loaded or failed something go into ``ingest_log``. ``report`` is called
+    for each such file. ``polls`` stops after that many polls (for tests).
+    """
+    done = 0
+    while polls is None or done < polls:
+        try:
+            summary = ingest(con, sources, views, log_run=False)
+            changed = [f for f in summary.files if f.status != "unchanged"]
+            if changed:
+                _log_run(con, views, summary)
+                for f in changed:
+                    if report:
+                        report(f)
+        except (OSError, sqlite3.Error) as e:  # e.g. a file vanished mid-poll; try again
+            log.error("poll failed: %s", e)
+        done += 1
+        if polls is None or done < polls:
+            sleep(interval)
 
 
 def ingest_file(

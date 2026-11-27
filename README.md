@@ -10,7 +10,7 @@ conda activate replay-buffer
 uv pip install -e ".[gui,dev]"
 ```
 
-Then, from WSL, register the two Windows scheduled tasks: one imports new hands every 15 minutes, the other starts the dashboard when you log in.
+Then, from WSL, register the two Windows scheduled tasks. One watches the hand-history folder and imports each new hand within about 5 seconds; the other starts the dashboard when you log in.
 
 ```bash
 powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1
@@ -21,11 +21,11 @@ Open **http://localhost:8501** and bookmark it. To start the dashboard by hand i
 
 ## Using the dashboard
 
-The layout follows PokerTracker's View Stats. The **sidebar** filters apply to every tab: game (cash or tournament), player, stakes, date, position, showdown and result. **Import now** loads new hands straight away instead of waiting for the next 15-minute import, and any file that fails to import is listed under it.
+The layout follows PokerTracker's View Stats. The **sidebar** filters apply to every tab: game (cash or tournament), player, stakes, date, position, showdown and result. With **Live updates** on, the page reloads by itself within about 10 seconds of a new hand being imported; turn it off to keep the page still. **Import now** imports straight away (useful if the watcher isn't running), and any file that fails to import is listed under it.
 
 - **Results:** a stat grid grouped by stakes, position, session or date, with a total row. The columns are Hands, Won $, bb/100, VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF% and AFq (hover a header for its definition). Pick a row to list its hands, then pick a hand to replay it.
 - **Graphs:** winnings over hands in dollars or big blinds. Net won is green, showdown winnings blue and non-showdown winnings red. Below that is bb/100 by position.
-- **Hands:** every hand, newest first, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to step through it. To link straight to a hand, use `/hands?hand=<gamecode>`.
+- **Hands:** every hand, oldest first so new ones arrive at the bottom, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to step through it. To link straight to a hand, use `/hands?hand=<gamecode>`.
 
 ## Settings
 
@@ -49,4 +49,4 @@ Checks: `pytest`, `ruff check .`, `ruff format --check .`, `mypy` (run `pre-comm
 - `db.py`, `ingest.py`: the schema, and an import that only reads changed files and writes nothing from a file that fails.
 - `stats.py`, `app.py`: the queries and the Streamlit dashboard.
 
-The CLI commands `replay-buffer-ingest` and `replay-buffer-check` are what the scheduled task runs; they're also useful for debugging.
+The scheduled task runs `replay-buffer-ingest --watch`, which polls the folders every 5 seconds. It polls because WSL isn't told when Windows programs change files under `/mnt/c`. `replay-buffer-ingest` without `--watch` imports once, and `replay-buffer-check` parses and checks files without writing anything; both are handy for debugging.

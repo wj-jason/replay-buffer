@@ -1,5 +1,6 @@
 # Register (or remove) the Windows scheduled tasks that run replay-buffer in WSL:
-#   "replay-buffer ingest"     scripts/ingest.sh every 15 minutes
+#   "replay-buffer ingest"     scripts/ingest.sh: a watcher that imports new hands within ~5 s;
+#                              started every 15 minutes (a no-op while it's running)
 #   "replay-buffer dashboard"  scripts/gui.sh at logon (-Gui), serving http://localhost:8501
 #
 #   powershell.exe -ExecutionPolicy Bypass -File scripts\schedule.ps1                # ingest: register / update
@@ -53,10 +54,11 @@ if ($Gui) {
 } else {
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) `
         -RepetitionInterval (New-TimeSpan -Minutes $Minutes)
+    # The watcher runs until logoff; the repeating trigger restarts it if it ever stops.
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
-        -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    $what = "Load new PokerStars on FanDuel hand histories into SQLite (replay-buffer)"
-    $when = "every $Minutes min"
+        -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $what = "Watch PokerStars on FanDuel hand histories and load new hands into SQLite (replay-buffer)"
+    $when = "started every $Minutes min, watching continuously"
 }
 
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings `

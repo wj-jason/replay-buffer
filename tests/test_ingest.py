@@ -169,3 +169,22 @@ def test_schema_version(sources: Sources) -> None:
     con.close()
     with pytest.raises(RuntimeError, match="schema version 99"):
         connect(sources.db)
+
+
+def test_watch_picks_up_new_and_changed_files(sources: Sources, con: sqlite3.Connection) -> None:
+    from replay_buffer.ingest import FileResult, watch
+
+    seen: list[FileResult] = []
+    polls = iter(range(10))
+
+    def sleep(_: float) -> None:
+        # between polls: a new file appears, then nothing changes
+        if next(polls) == 0:
+            _place(ALPHARD, sources)
+
+    _place(ELGAFAR, sources)
+    watch(con, sources, ["cash"], interval=0, report=seen.append, polls=3, sleep=sleep)
+    assert [(f.path.name, f.status) for f in seen] == [(ELGAFAR.name, "ok"), (ALPHARD.name, "ok")]
+    assert con.execute("SELECT count(*) FROM hands").fetchone()[0] == 9
+    # the quiet third poll isn't logged
+    assert con.execute("SELECT count(*) FROM ingest_log").fetchone()[0] == 2
