@@ -111,3 +111,10 @@ def test_won_counts(con: sqlite3.Connection) -> None:
     assert s["hands_won"] == int((df["win"] > 0).sum())
     assert (s["sessions"], s["sessions_won"]) == (2, 1)  # +0.19 and -5.89
     assert s["c100"] == pytest.approx(-5.70 / 6 * 100)
+
+
+def test_allin_equity_average(con: sqlite3.Connection) -> None:
+    s = stats.stat_row(stats.hero_hands(con))
+    # one all-in in the fixtures: 8h Jc vs 3c 3h, money in on the 4c 8c 3s flop
+    assert s["allin_hands"] == 1
+    assert s["allin_eq"] == pytest.approx(5.56, abs=0.1)

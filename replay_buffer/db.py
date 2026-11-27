@@ -14,7 +14,7 @@ from pathlib import Path
 
 from replay_buffer.validate import SessionResult
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS hand_players (
     three_bet       INTEGER NOT NULL,
     hole_cards      TEXT,                   -- "8h Jc", NULL if never shown
     is_hero         INTEGER NOT NULL,
+    allin_equity    REAL,                   -- 0-1 when the money went in; NULL if not an all-in
     PRIMARY KEY (gamecode, name)
 );
 CREATE INDEX IF NOT EXISTS hand_players_name ON hand_players (name);
@@ -131,7 +132,7 @@ SELECT h.gamecode, h.sessioncode, s.view, s.tablename, h.startdate, h.start_ts,
             || coalesce(h.board_river, '')) AS board,
        p.start_stack, p.bet, p.win, p.uncalled, p.net,
        CAST(p.net AS REAL) / h.bb AS net_bb,
-       p.vpip, p.pfr, p.three_bet, p.saw_flop, p.went_to_showdown, p.is_allin,
+       p.vpip, p.pfr, p.three_bet, p.saw_flop, p.went_to_showdown, p.is_allin, p.allin_equity,
        h.total_pot, h.rake
 FROM hand_players p
 JOIN hands h USING (gamecode)
@@ -158,11 +159,22 @@ def connect(path: str | Path) -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=30, isolation_level=None)
     con.execute("PRAGMA foreign_keys = ON")
     version = con.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, SCHEMA_VERSION):
+    if version == 1:
+        _migrate_1_to_2(con)
+    elif version not in (0, SCHEMA_VERSION):
         raise RuntimeError(f"{path}: schema version {version}, this code expects {SCHEMA_VERSION}")
     con.executescript(SCHEMA)
     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return con
+
+
+def _migrate_1_to_2(con: sqlite3.Connection) -> None:
+    """Add hand_players.allin_equity; every file is re-read on the next import to fill it."""
+    with transaction(con):
+        con.execute("ALTER TABLE hand_players ADD COLUMN allin_equity REAL")
+        con.execute("DROP VIEW IF EXISTS hero_hands")  # recreated with the new column
+        con.execute("UPDATE ingested_files SET mtime_ns = -1")
+        con.execute("PRAGMA user_version = 2")
 
 
 @contextmanager
@@ -217,7 +229,7 @@ def write_session(con: sqlite3.Connection, result: SessionResult, view: str, pat
             f = hr.facts.get(seat.name)
             uncalled = rp.uncalled[seat.name]
             con.execute(
-                "INSERT INTO hand_players VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO hand_players VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     h.gamecode, seat.name, seat.seat, f.position if f else None,
                     seat.start_stack, seat.bet, seat.win, seat.rake, uncalled,
@@ -228,6 +240,7 @@ def write_session(con: sqlite3.Connection, result: SessionResult, view: str, pat
                     int(bool(f and f.three_bet)),
                     " ".join(seat.hole_cards) if seat.hole_cards else None,
                     int(seat.name == s.hero),
+                    f.allin_equity if f else None,
                 ),
             )  # fmt: skip
         con.executemany(

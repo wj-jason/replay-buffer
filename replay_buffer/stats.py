@@ -140,6 +140,13 @@ def stat_row(df: pd.DataFrame) -> dict[str, float]:
         "wwsf": (won & (df["saw_flop"] == 1)).sum() / saw_flop * 100 if saw_flop else 0.0,
         # postflop aggression frequency: bets+raises / (bets+raises+calls+folds)
         "afq": df["post_agg"].sum() / post * 100 if post else 0.0,
+        # mean equity when the money went in, over all-in hands (see derive.allin_equity)
+        "allin_hands": int(df["allin_equity"].notna().sum()) if n else 0,
+        "allin_eq": (
+            df["allin_equity"].mean() * 100
+            if n and df["allin_equity"].notna().any()
+            else float("nan")
+        ),
     }
 
 

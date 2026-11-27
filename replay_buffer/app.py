@@ -43,7 +43,19 @@ _DARK = {
 }  # fmt: skip
 SUITS = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
 BASIC = ("hands", "hands_won", "sessions", "sessions_won", "net", "bb100", "c100")
-ADVANCED = ("hands", "net", "bb100", "vpip", "pfr", "three_bet", "wtsd", "wsd", "wwsf", "afq")
+ADVANCED = (
+    "hands",
+    "net",
+    "bb100",
+    "vpip",
+    "pfr",
+    "three_bet",
+    "wtsd",
+    "wsd",
+    "wwsf",
+    "afq",
+    "allin_eq",
+)
 PERIODS = ("All time", "Today", "Yesterday", "Last 7 days", "Last 30 days", "This month",
            "This year", "Custom range")  # fmt: skip
 # Grid columns: stat key -> (header, format, help)
@@ -65,6 +77,12 @@ STAT_COLUMNS: dict[str, tuple[str, str, str]] = {
         "AFq",
         "{:.1f}",
         "Postflop bets and raises, of all postflop bets, raises, calls, folds",
+    ),
+    "allin_eq": (
+        "All-In Eq%",
+        "{:.2f}",
+        "Average equity when the money went in, over all-in hands before the river where"
+        " every remaining hand was shown",
     ),
 }
 
@@ -394,6 +412,10 @@ def overview_panel(s: dict[str, Any], c: dict[str, str]) -> None:
         ("$/100", signed(s["c100"], _money(s["c100"]))),
         ("VPIP / PFR", f"{s['vpip']:.1f} / {s['pfr']:.1f}"),
         ("W$WSF", f"{s['wwsf']:.1f}"),
+        (
+            "Avg All-In Equity",
+            f"{s['allin_eq']:.2f} ({s['allin_hands']})" if s["allin_hands"] else "-",
+        ),
     ]
     body = "".join(
         f'<tr style="background:{c["panel"] if i % 2 else "transparent"};border:none">'
@@ -402,13 +424,9 @@ def overview_panel(s: dict[str, Any], c: dict[str, str]) -> None:
         f'font-variant-numeric:tabular-nums">{v}</td></tr>'
         for i, (k, v) in enumerate(rows)
     )
-    note = ("<div style='margin-top:.4rem;font-size:.78rem;color:" + c["muted"] + "'>"
-            "Small sample: rates swing a lot until a few thousand hands.</div>"
-            if s["hands"] < 1000 else "")  # fmt: skip
     st.markdown(
         f'<div style="font-size:.8rem;color:{c["muted"]};margin-bottom:.25rem">Overview</div>'
-        f'<table style="width:100%;border-collapse:collapse;border:none;font-size:.9rem">{body}</table>'
-        + note,
+        f'<table style="width:100%;border-collapse:collapse;border:none;font-size:.9rem">{body}</table>',
         unsafe_allow_html=True,
     )
 
@@ -456,11 +474,12 @@ def hand_list(
             "Won $": view["net"] / 100,
             "bb": view["net_bb"],
             "SD": view["went_to_showdown"].map({1: "✓", 0: ""}),
+            "All-In Eq%": view["allin_equity"] * 100,
         }
     )
-    styler = table.style.format({"Won $": _money, "bb": "{:,.1f}"}).map(
-        _signed(c), subset=["Won $", "bb"]
-    )
+    styler = table.style.format(
+        {"Won $": _money, "bb": "{:,.1f}", "All-In Eq%": "{:.1f}"}, na_rep=""
+    ).map(_signed(c), subset=["Won $", "bb"])
     st.caption(
         f"{len(view)} hands, newest at the bottom · F fold, X check, C call, B bet, R raise"
         " · pick one to replay"
@@ -677,7 +696,7 @@ def _watch_for_hands(con: sqlite3.Connection, tz: str) -> None:
         st.rerun(scope="app")
     last = con.execute("SELECT max(last_ingested) FROM ingested_files").fetchone()[0]
     when = f"{pd.Timestamp(last).tz_convert(tz):%H:%M:%S}" if last else "never"
-    st.caption(f"Live: new hands show up within ~10 s · last import {when}")
+    st.caption(f"Last import: {when}")
 
 
 _live_check = st.fragment(run_every=5)(_watch_for_hands)

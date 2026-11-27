@@ -79,3 +79,11 @@ def test_real_history_folder_passes() -> None:
         pytest.skip("no hand histories on this machine")
     for path in files:
         validate(parse_file(path, tz=sources.timezone))
+
+
+def test_one_cent_short_with_one_winner_is_still_an_error() -> None:
+    # The split-pot allowance is a cent per extra winner; with one winner there is none.
+    text = ALPHARD.read_text().replace('win="$9.62"', 'win="$9.61"')
+    result = check_session(parse_string(text))
+    pot = [i for i in result.all_issues if "bets $10.18" in i.message]
+    assert pot and pot[0].level == "error"

@@ -102,11 +102,19 @@ def check_hand(hand: Hand) -> HandResult:
     bets = sum(s.bet for s in hand.seats)
     wins = sum(s.win for s in hand.seats)
     rake = sum(s.rake for s in hand.seats)
-    if bets != wins + rake + rp.uncalled_total:
-        err(
+    gap = bets - (wins + rake + rp.uncalled_total)
+    # In a split pot each winner's rakeamount is rounded to the cent, so the listed rake can be
+    # up to a cent short per extra winner (seen 2026-11-26: $0.53 rake listed as $0.26 + $0.26).
+    winners = sum(s.win > 0 for s in hand.seats)
+    if gap:
+        msg = (
             f"bets {fmt(bets)} != wins {fmt(wins)} + rake {fmt(rake)} "
             f"+ uncalled {fmt(rp.uncalled_total)}"
         )
+        if 0 < gap <= winners - 1:
+            issues.append(Issue("note", hand.gamecode, f"{msg}: split-pot rake rounding"))
+        else:
+            err(msg)
 
     facts: dict[str, PlayerFacts] = {}
     try:

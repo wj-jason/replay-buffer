@@ -1,9 +1,11 @@
-"""Per-player facts for one hand: position, net result, showdown and preflop stat flags."""
+"""Per-player facts for one hand: position, net result, showdown, preflop stat flags, and
+all-in equity."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from replay_buffer.equity import equity
 from replay_buffer.model import ActionType, Hand, Street
 from replay_buffer.replay import Replay
 
@@ -27,6 +29,7 @@ class PlayerFacts:
     vpip: bool  # called, bet or raised preflop
     pfr: bool  # raised preflop
     three_bet: bool  # raised preflop facing exactly one raise
+    allin_equity: float | None = None  # share of the pot when the money went in; see below
 
 
 def positions(hand: Hand) -> dict[str, str]:
@@ -56,8 +59,40 @@ def positions(hand: Hand) -> dict[str, str]:
     return dict(zip(order, labels, strict=True))
 
 
+def allin_equity(hand: Hand, rp: Replay) -> dict[str, float]:
+    """Each remaining player's equity at the moment the last chips went in, for all-in hands.
+
+    It applies when the hand reached showdown, at least one remaining player was all-in, at
+    most one remaining player still had chips behind (so no more betting was possible),
+    the last chips went in before the river, and every remaining player's cards were shown.
+    Otherwise the result is empty. Equity is against the other remaining hands over the
+    board still to come; side pots aren't separated.
+    """
+    live = [n for n in hand.dealt_in if n not in rp.folded]
+    if len(live) < 2 or not any(n in rp.allin for n in live):
+        return {}
+    if sum(n not in rp.allin for n in live) > 1:
+        return {}  # two players still had chips: not an all-in, just a checked-down hand
+    money = [st for st in rp.steps if st.added > 0]
+    if not money:
+        return {}
+    street = money[-1].action.street.betting_street
+    if street not in (Street.PREFLOP, Street.FLOP, Street.TURN):
+        return {}
+    holes = [hand.seat_of(n).hole_cards for n in live]
+    if any(h is None for h in holes):
+        return {}
+    board = {Street.PREFLOP: (), Street.FLOP: hand.flop or (),
+             Street.TURN: (*(hand.flop or ()), hand.turn or "")}[street]  # fmt: skip
+    if "" in board or (street is not Street.PREFLOP and hand.flop is None):
+        return {}
+    eq = equity([h for h in holes if h is not None], board)
+    return dict(zip(live, eq, strict=True))
+
+
 def derive(hand: Hand, rp: Replay) -> dict[str, PlayerFacts]:
     pos = positions(hand)
+    eq = allin_equity(hand, rp)
     flop_seen = hand.flop is not None
     folded_preflop = {
         s.action.player
@@ -85,5 +120,6 @@ def derive(hand: Hand, rp: Replay) -> dict[str, PlayerFacts]:
             vpip=any(s.action.type.is_voluntary for s in pre),
             pfr=any(s.kind is ActionType.RAISE for s in pre),
             three_bet=any(s.kind is ActionType.RAISE and s.raises_before == 1 for s in pre),
+            allin_equity=eq.get(seat.name),
         )
     return out

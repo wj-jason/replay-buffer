@@ -188,3 +188,27 @@ def test_watch_picks_up_new_and_changed_files(sources: Sources, con: sqlite3.Con
     assert con.execute("SELECT count(*) FROM hands").fetchone()[0] == 9
     # the quiet third poll isn't logged
     assert con.execute("SELECT count(*) FROM ingest_log").fetchone()[0] == 2
+
+
+def test_migrates_version_1(sources: Sources) -> None:
+    """A version-1 database gains allin_equity and re-reads its files on the next import."""
+    con = connect(sources.db)
+    _place(ALPHARD, sources)
+    ingest(con, sources, ["cash"])
+    with con:  # roll back to the version-1 shape
+        con.execute("DROP VIEW hero_hands")
+        con.execute("DROP VIEW showdowns")
+        con.execute("ALTER TABLE hand_players DROP COLUMN allin_equity")
+        con.execute("PRAGMA user_version = 1")
+    con.close()
+
+    con = connect(sources.db)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert con.execute("SELECT count(*) FROM hand_players WHERE allin_equity IS NOT NULL"
+                       ).fetchone()[0] == 0  # fmt: skip
+    summary = ingest(con, sources, ["cash"])
+    assert summary.count("ok") == 1  # re-read although the file didn't change
+    eq = con.execute("SELECT allin_equity FROM hero_hands WHERE gamecode = 2522772639").fetchone()[
+        0
+    ]
+    assert eq == pytest.approx(0.056, abs=0.001)  # 8h Jc vs 3c 3h on 4c 8c 3s
