@@ -1,37 +1,64 @@
-"""Streamlit dashboard: results overview, hand list with a step-by-step replayer, sessions.
+"""Streamlit dashboard, laid out like PokerTracker's View Stats.
 
-Run with ``replay-buffer-gui`` (or ``streamlit run replay_buffer/app.py``). Read-only.
+Filters in the sidebar apply to every tab. Tabs: Results (stat grids grouped by stake,
+position, session or date; pick a row to see its hands), Graphs (winnings with showdown and
+non-showdown lines), Hands (every hand, with a step-by-step replayer).
+
+Run with ``replay-buffer-gui`` (or ``streamlit run replay_buffer/app.py``). It only reads the
+database, except for the Import button, which loads new hand histories.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import sqlite3
-import time
 from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from replay_buffer import stats
-from replay_buffer.config import load_sources
+from replay_buffer.config import Sources, load_sources
+from replay_buffer.db import connect
+from replay_buffer.ingest import ingest
 
 # Colours by role (dataviz reference palette); dark values are stepped for the dark surface.
 _LIGHT = {
     "s1": "#2a78d6", "s2": "#eb6834", "s3": "#1baf7a", "pos": "#2a78d6", "neg": "#e34948",
     "ink": "#0b0b0b", "ink2": "#52514e", "muted": "#898781", "grid": "#e1e0d9",
     "axis": "#c3c2b7", "card_bg": "#ffffff", "card_border": "rgba(11,11,11,0.15)",
-    "red_suit": "#d03b3b", "up": "#006300",
+    "red_suit": "#d03b3b", "up": "#008300", "down": "#d03b3b",
 }  # fmt: skip
 _DARK = {
     "s1": "#3987e5", "s2": "#d95926", "s3": "#199e70", "pos": "#3987e5", "neg": "#e66767",
     "ink": "#f0efec", "ink2": "#c3c2b7", "muted": "#898781", "grid": "#2c2c2a",
     "axis": "#383835", "card_bg": "#262624", "card_border": "rgba(255,255,255,0.15)",
-    "red_suit": "#e66767", "up": "#0ca30c",
+    "red_suit": "#e66767", "up": "#3fb950", "down": "#f47067",
 }  # fmt: skip
-SERIES = ("All hands", "Showdown", "Non-showdown")
 SUITS = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
+PERIODS = ("All time", "Today", "Yesterday", "Last 7 days", "Last 30 days", "This month",
+           "This year", "Custom range")  # fmt: skip
+# Grid columns: stat key -> (header, format, help)
+STAT_COLUMNS: dict[str, tuple[str, str, str]] = {
+    "hands": ("Hands", "{:,.0f}", "Hands played"),
+    "net": ("Won $", "money", "Net won after rake"),
+    "bb100": ("bb/100", "{:,.1f}", "Big blinds won per 100 hands"),
+    "vpip": ("VPIP", "{:.1f}", "Voluntarily put money in the pot preflop"),
+    "pfr": ("PFR", "{:.1f}", "Raised preflop"),
+    "three_bet": ("3Bet", "{:.1f}", "Re-raised a preflop raise"),
+    "wtsd": ("WTSD%", "{:.1f}", "Went to showdown, of hands that saw the flop"),
+    "wsd": ("W$SD%", "{:.1f}", "Won money at showdown, of showdowns"),
+    "wwsf": ("W$WSF%", "{:.1f}", "Won money, of hands that saw the flop"),
+    "afq": (
+        "AFq",
+        "{:.1f}",
+        "Postflop bets and raises, of all postflop bets, raises, calls, folds",
+    ),
+}
 
 
 def _colors() -> dict[str, str]:
@@ -56,6 +83,68 @@ def _cents(c: int | float) -> str:
     return _money(c / 100)
 
 
+# ------------------------------------------------------------ grids
+
+
+def _signed(c: dict[str, str]) -> Any:
+    def color(v: object) -> str:
+        if not isinstance(v, int | float) or pd.isna(v) or v == 0:
+            return ""
+        return f"color: {c['up'] if v > 0 else c['down']}"
+
+    return color
+
+
+def _grid(
+    table: pd.DataFrame,
+    c: dict[str, str],
+    key: str,
+    labels: dict[str, str],
+    total: dict[str, Any] | None = None,
+    height: int | None = None,
+) -> list[int]:
+    """A PokerTracker-style grid: green/red money, an optional bold total row.
+
+    ``labels`` names the leading (non-stat) columns. Returns the selected row positions;
+    the total row, if picked, comes back as ``len(table)``.
+    """  # fmt: skip
+    cols = [k for k in labels if k in table] + [k for k in STAT_COLUMNS if k in table]
+    view = table[cols].copy()
+    if total is not None:
+        view = pd.concat([view, pd.DataFrame([total])[cols]], ignore_index=True)
+    names = labels | {k: v[0] for k, v in STAT_COLUMNS.items()}
+    fmt: dict[str, Any] = {}
+    for k in cols:
+        f = STAT_COLUMNS[k][1] if k in STAT_COLUMNS else None
+        if f == "money":
+            fmt[names[k]] = _money
+        elif f:
+            fmt[names[k]] = f
+    view = view.rename(columns=names)
+    styler = view.style.format(fmt, na_rep="")
+    money_cols = [names[k] for k in ("net", "bb100") if k in cols]
+    styler = styler.map(_signed(c), subset=money_cols)
+    if total is not None:
+        last = len(view) - 1
+        styler = styler.apply(
+            lambda r: ["font-weight: 700" if r.name == last else "" for _ in r], axis=1
+        )
+    event = st.dataframe(
+        styler,
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="single-row",
+        key=key,
+        height=height or min(38 + 35 * len(view), 460),
+        column_config={
+            names[k]: st.column_config.Column(help=STAT_COLUMNS[k][2]) for k in cols
+            if k in STAT_COLUMNS
+        },
+    )  # fmt: skip
+    return list(event.selection.rows) if event and event.selection else []
+
+
 # ------------------------------------------------------------ charts
 
 
@@ -71,15 +160,18 @@ def _axis_config(chart: alt.LayerChart, c: dict[str, str]) -> alt.LayerChart:
     )  # fmt: skip
 
 
-def cumulative_chart(df: pd.DataFrame, c: dict[str, str]) -> alt.LayerChart:
-    data = stats.cumulative(df)
+def winnings_chart(df: pd.DataFrame, c: dict[str, str], unit: str) -> alt.LayerChart:
+    """Net won (green), showdown (blue) and non-showdown (red) winnings against hands played."""
+    data = stats.cumulative(df, unit)
+    fmt = "$,.2f" if unit == "$" else ",.1f"
     color = alt.Color(
         "series:N",
-        scale=alt.Scale(domain=list(SERIES), range=[c["s1"], c["s2"], c["s3"]]),
+        scale=alt.Scale(domain=list(stats.SERIES), range=[c["s3"], c["s1"], c["s2"]]),
         legend=alt.Legend(title=None),
     )
-    x = alt.X("hand_index:Q", title="Hands played", axis=alt.Axis(tickMinStep=1, grid=False))
-    y = alt.Y("dollars:Q", title="Cumulative winnings ($)", axis=alt.Axis(format="$,.2f"))
+    x = alt.X("hand_index:Q", title="Hands", axis=alt.Axis(tickMinStep=1, grid=False))
+    title = "Winnings ($)" if unit == "$" else "Winnings (big blinds)"
+    y = alt.Y("value:Q", title=title, axis=alt.Axis(format=fmt))
     base = alt.Chart(data).encode(x=x)
     lines = base.mark_line(strokeWidth=2, interpolate="linear").encode(y=y, color=color)
     zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=c["axis"]).encode(y="y:Q")
@@ -87,9 +179,9 @@ def cumulative_chart(df: pd.DataFrame, c: dict[str, str]) -> alt.LayerChart:
     hover = alt.selection_point(
         fields=["hand_index"], nearest=True, on="pointerover", empty=False, clear="pointerout"
     )
-    wide = data.pivot(index="hand_index", columns="series", values="dollars").reset_index()
+    wide = data.pivot(index="hand_index", columns="series", values="value").reset_index()
     tooltip = [alt.Tooltip("hand_index:Q", title="Hand")] + [
-        alt.Tooltip(f"{s}:Q", title=s, format="$,.2f") for s in SERIES
+        alt.Tooltip(f"{s}:Q", title=s, format=fmt) for s in stats.SERIES
     ]
     rule = (
         alt.Chart(wide)
@@ -109,7 +201,7 @@ def cumulative_chart(df: pd.DataFrame, c: dict[str, str]) -> alt.LayerChart:
         .mark_text(align="left", dx=8, fontSize=11, color=c["ink2"])
         .encode(x=x, y=y, text="series:N")
     )
-    chart = alt.LayerChart(layer=[zero, lines, points, rule, labels], height=320)
+    chart = alt.LayerChart(layer=[zero, lines, points, rule, labels], height=380)
     return _axis_config(chart, c)
 
 
@@ -166,114 +258,118 @@ def _cards_html(cards: str | None, c: dict[str, str], n: int = 2, big: bool = Fa
     return "".join(_card_html(x, c, big) for x in cards.split())
 
 
-# ------------------------------------------------------------ pages
+# ------------------------------------------------------------ tabs
 
 
-def overview(df: pd.DataFrame, c: dict[str, str]) -> None:
+def results_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) -> None:
     s = stats.summary(df)
-    cols = st.columns(6)
-    cols[0].metric("Hands", f"{s['hands']:,}", help=f"{s['sessions']} sessions")
-    cols[1].metric("Net", _money(s["net"]))
-    cols[2].metric("bb/100", f"{s['bb100']:,.1f}")
-    cols[3].metric("VPIP / PFR", f"{s['vpip']:.0f} / {s['pfr']:.0f}")
-    cols[4].metric("3-bet", f"{s['three_bet']:.0f}%")
-    cols[5].metric("WTSD", f"{s['wtsd']:.0f}%", help="Went to showdown, of hands that saw a flop")
-    if s["hands"] < 1000:
-        st.caption(
-            f"Only {s['hands']:,} hands: bb/100 and the percentages swing a lot until you have "
-            "a few thousand."
+    st.caption(
+        f"{s['hands']:,} hands in {s['sessions']} sessions"
+        + (" · small sample: the percentages swing a lot until a few thousand hands"
+           if s["hands"] < 1000 else "")
+    )  # fmt: skip
+    group = st.segmented_control(
+        "Group by", ["Stakes", "Position", "Session", "Date"], default="Stakes",
+        key="group", label_visibility="collapsed",
+    ) or "Stakes"  # fmt: skip
+    total = {"stake": "Total", "position": "Total", "date": "Total", "started": "Total"} | s
+    if group == "Stakes":
+        table, labels = stats.by_stake(df), {"stake": "Stakes"}
+        rows = _grid(table, c, "g-stake", labels, total)
+        stake = df["sb"].map(stats.dollars) + "/" + df["bb"].map(stats.dollars)
+        pick = lambda row: df[stake == row["stake"]]  # noqa: E731
+    elif group == "Position":
+        table, labels = stats.by_position(df), {"position": "Position"}
+        rows = _grid(table, c, "g-pos", labels, total)
+        pick = lambda row: df[df["position"] == row["position"]]  # noqa: E731
+    elif group == "Session":
+        table = stats.by_session(df)
+        table["started"] = table["started"].dt.strftime("%Y-%m-%d %H:%M")
+        table["minutes"] = table["minutes"].round().astype(int)
+        labels = {"started": "Started", "minutes": "Minutes", "table": "Table", "stake": "Stakes"}
+        rows = _grid(
+            table,
+            c,
+            "g-ses",
+            labels,
+            total | {"minutes": table["minutes"].sum(), "table": "", "stake": ""},
         )
+        pick = lambda row: df[df["sessioncode"] == row["sessioncode"]]  # noqa: E731
+    else:
+        table, labels = stats.by_date(df), {"date": "Date"}
+        rows = _grid(table, c, "g-date", labels, total)
+        day = df["startdate"].dt.strftime("%Y-%m-%d")
+        pick = lambda row: df[day == row["date"]]  # noqa: E731
 
-    st.subheader("Winnings over time")
-    st.altair_chart(cumulative_chart(df, c), width="stretch")
-
-    left, right = st.columns([3, 2])
-    pos = stats.by_position(df)
-    with left:
-        st.subheader("By position")
-        st.altair_chart(position_chart(pos, c), width="stretch")
-    with right:
-        st.subheader("Position detail")
-        st.dataframe(
-            pos,
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "position": "Pos",
-                "hands": st.column_config.NumberColumn("Hands", format="%d"),
-                "net": st.column_config.NumberColumn("Net", format="dollar"),
-                "bb100": st.column_config.NumberColumn("bb/100", format="%.1f"),
-                "vpip": st.column_config.NumberColumn("VPIP %", format="%.0f"),
-                "pfr": st.column_config.NumberColumn("PFR %", format="%.0f"),
-            },
-        )
-        st.subheader("By stake")
-        st.dataframe(
-            stats.by_stake(df),
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "stake": "Stake",
-                "hands": st.column_config.NumberColumn("Hands", format="%d"),
-                "net": st.column_config.NumberColumn("Net", format="dollar"),
-                "bb100": st.column_config.NumberColumn("bb/100", format="%.1f"),
-                "vpip": st.column_config.NumberColumn("VPIP %", format="%.0f"),
-                "pfr": st.column_config.NumberColumn("PFR %", format="%.0f"),
-            },
-        )
+    if not rows:
+        st.caption("Pick a row to see its hands.")
+        return
+    if rows[0] >= len(table):
+        subset, name = df, "all"
+    else:
+        row = table.iloc[rows[0]]
+        subset, name = pick(row), f"{group.lower()} {row[next(iter(labels))]}"
+    st.subheader(f"Hands · {name}")
+    hand_list(con, subset, c, key=f"hl-{group}")
 
 
-def hands_page(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) -> None:
-    f1, f2, f3 = st.columns(3)
-    positions = [p for p in stats.POSITION_ORDER if p in set(df["position"])]
-    pick_pos = f1.multiselect("Position", positions)
-    showdown = f2.selectbox("Showdown", ["Any", "Went to showdown", "No showdown"])
-    result = f3.selectbox("Result", ["Any", "Won", "Lost", "Lost 10+ bb", "Won 10+ bb"])
-    view = df
-    if pick_pos:
-        view = view[view["position"].isin(pick_pos)]
-    if showdown != "Any":
-        view = view[view["went_to_showdown"] == (showdown == "Went to showdown")]
-    if result == "Won":
-        view = view[view["net"] > 0]
-    elif result == "Lost":
-        view = view[view["net"] < 0]
-    elif result == "Lost 10+ bb":
-        view = view[view["net_bb"] <= -10]
-    elif result == "Won 10+ bb":
-        view = view[view["net_bb"] >= 10]
-    view = view.sort_values("start_ts", ascending=False)
+def graphs_tab(df: pd.DataFrame, c: dict[str, str]) -> None:
+    unit = st.segmented_control(
+        "Units", ["$", "bb"], default="$", key="unit", label_visibility="collapsed",
+        format_func=lambda u: "Dollars" if u == "$" else "Big blinds",
+    ) or "$"  # fmt: skip
+    st.altair_chart(winnings_chart(df, c, unit), width="stretch")
+    st.caption(
+        "Net won = showdown + non-showdown. Showdown: hands that reached showdown. "
+        "Non-showdown: everything else (blinds lost, pots won by betting)."
+    )
+    st.subheader("bb/100 by position")
+    st.altair_chart(position_chart(stats.by_position(df), c), width="stretch")
 
+
+def hands_tab(con: sqlite3.Connection, df: pd.DataFrame, c: dict[str, str]) -> None:
+    hand_list(con, df, c, key="hl-all", link=True)
+
+
+def hand_list(
+    con: sqlite3.Connection,
+    hands: pd.DataFrame,
+    c: dict[str, str],
+    key: str,
+    link: bool = False,
+) -> None:
+    """Hand grid (newest first) with the hero's actions per street; the picked hand replays below."""  # fmt: skip
+    view = hands.sort_values("start_ts", ascending=False)
     table = pd.DataFrame(
         {
-            "Time": view["startdate"].dt.strftime("%b %d %H:%M"),
-            "Table": view["tablename"].str.split(",").str[0],
+            "Date": view["startdate"].dt.strftime("%Y-%m-%d %H:%M"),
+            "Stakes": view["sb"].map(stats.dollars) + "/" + view["bb"].map(stats.dollars),
             "Pos": view["position"],
             "Cards": view["hole_cards"].fillna(""),
             "Board": view["board"],
-            "Net": view["net"] / 100,
+            "Pre": view["preflop"],
+            "Flop": view["flop"],
+            "Turn": view["turn"],
+            "River": view["river"],
+            "Won $": view["net"] / 100,
             "bb": view["net_bb"],
             "SD": view["went_to_showdown"].map({1: "✓", 0: ""}),
         }
     )
-    st.caption(f"{len(view)} hands · click a row to replay it")
-    event = st.dataframe(
-        table,
-        hide_index=True,
-        width="stretch",
-        on_select="rerun",
-        selection_mode="single-row",
-        column_config={
-            "Net": st.column_config.NumberColumn(format="dollar"),
-            "bb": st.column_config.NumberColumn(format="%.1f"),
-        },
-        height=min(38 + 35 * len(table), 420),
+    styler = table.style.format({"Won $": _money, "bb": "{:,.1f}"}).map(
+        _signed(c), subset=["Won $", "bb"]
     )
+    st.caption(f"{len(view)} hands · F fold, X check, C call, B bet, R raise · pick one to replay")
+    event = st.dataframe(
+        styler, hide_index=True, width="stretch", on_select="rerun",
+        selection_mode="single-row", key=key, height=min(38 + 35 * len(table), 420),
+    )  # fmt: skip
     rows = event.selection.rows if event and event.selection else []
     if rows:
         gamecode = int(view.iloc[rows[0]]["gamecode"])
-        st.query_params["hand"] = str(gamecode)
-    elif "hand" in st.query_params and st.query_params["hand"].isdigit():
+        if link:
+            st.query_params["hand"] = str(gamecode)
+    elif link and st.query_params.get("hand", "").isdigit():
         gamecode = int(st.query_params["hand"])  # linkable: /hands?hand=<gamecode>
     elif len(view):
         gamecode = int(view.iloc[0]["gamecode"])
@@ -377,22 +473,107 @@ def replayer(con: sqlite3.Connection, gamecode: int, c: dict[str, str]) -> None:
         st.markdown("".join(lines), unsafe_allow_html=True)
 
 
-def sessions_page(df: pd.DataFrame) -> None:
-    ses = stats.by_session(df)
-    ses["started"] = ses["started"].dt.strftime("%Y-%m-%d %H:%M")
-    st.dataframe(
-        ses.drop(columns=["sessioncode"]),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "started": "Started",
-            "table": "Table",
-            "stake": "BB",
-            "hands": st.column_config.NumberColumn("Hands", format="%d"),
-            "net": st.column_config.NumberColumn("Net", format="dollar"),
-            "bb100": st.column_config.NumberColumn("bb/100", format="%.1f"),
-        },
-    )
+# ------------------------------------------------------------ sidebar
+
+
+def _period(choice: str, tz: str) -> tuple[int | None, int | None]:
+    """Unix-second bounds [since, until) for a period choice, in local time."""
+    zone = ZoneInfo(tz)
+    today = dt.datetime.now(zone).date()
+
+    def ts(d: dt.date) -> int:
+        return int(dt.datetime.combine(d, dt.time(), zone).timestamp())
+
+    day = dt.timedelta(days=1)
+    if choice == "Today":
+        return ts(today), None
+    if choice == "Yesterday":
+        return ts(today - day), ts(today)
+    if choice == "Last 7 days":
+        return ts(today - 6 * day), None
+    if choice == "Last 30 days":
+        return ts(today - 29 * day), None
+    if choice == "This month":
+        return ts(today.replace(day=1)), None
+    if choice == "This year":
+        return ts(today.replace(month=1, day=1)), None
+    if choice == "Custom range":
+        picked = st.sidebar.date_input("From / to", (today - 29 * day, today), key="range")
+        if isinstance(picked, tuple) and len(picked) == 2:
+            return ts(picked[0]), ts(picked[1] + day)
+    return None, None
+
+
+def sidebar(con: sqlite3.Connection, sources: Sources) -> pd.DataFrame:
+    """Filters (applied to every tab) and the import controls; returns the filtered hands."""
+    sb = st.sidebar
+    sb.title("replay-buffer")
+    game = sb.segmented_control("Game", ["Cash", "Tournament"], default="Cash", key="game")
+    view = (game or "Cash").lower()
+    players = stats.heroes(con, view) or stats.heroes(con)
+    hero = sb.selectbox("Player", players, key="hero") if len(players) > 1 else None
+    if len(players) == 1:
+        sb.caption(f"Player: **{players[0]}**")
+
+    sb.subheader("Filters")
+    stake_rows = con.execute(
+        "SELECT DISTINCT h.sb, h.bb FROM hands h JOIN sessions s USING (sessioncode)"
+        " WHERE s.view = ? ORDER BY h.bb", (view,),
+    ).fetchall()  # fmt: skip
+    stake_names = {bb: f"{_cents(sbl)}/{_cents(bb)}" for sbl, bb in stake_rows}
+    stakes = sb.multiselect("Stakes", list(stake_names), format_func=lambda bb: stake_names[bb],
+                            placeholder="All stakes", key="stakes")  # fmt: skip
+    period = sb.selectbox("Date", PERIODS, key="period")
+    since, until = _period(period, sources.timezone)
+    positions = sb.multiselect("Position", list(stats.POSITION_ORDER), placeholder="All positions",
+                               key="positions")  # fmt: skip
+    showdown = sb.selectbox("Showdown", ["Any", "Went to showdown", "No showdown"], key="sd")
+    result = sb.selectbox("Result", ["Any", "Won", "Lost", "Won 10+ bb", "Lost 10+ bb"],
+                          key="result")  # fmt: skip
+
+    sb.divider()
+    import_controls(con, sources)
+
+    filters = stats.Filters(view=view, stakes=tuple(stakes), since_ts=since, until_ts=until,
+                            hero=hero)  # fmt: skip
+    df = stats.hero_hands(con, filters, tz=sources.timezone)
+    if positions:
+        df = df[df["position"].isin(positions)]
+    if showdown != "Any":
+        df = df[df["went_to_showdown"] == (showdown == "Went to showdown")]
+    keep = {"Won": df["net"] > 0, "Lost": df["net"] < 0, "Won 10+ bb": df["net_bb"] >= 10,
+            "Lost 10+ bb": df["net_bb"] <= -10}.get(result)  # fmt: skip
+    if keep is not None:
+        df = df[keep]
+    df = df.reset_index(drop=True)
+    df["hand_index"] = range(1, len(df) + 1)
+    return df
+
+
+def import_controls(con: sqlite3.Connection, sources: Sources) -> None:
+    sb = st.sidebar
+    last = con.execute("SELECT run_at FROM ingest_log ORDER BY id DESC LIMIT 1").fetchone()
+    when = (f"{pd.Timestamp(last[0]).tz_convert(sources.timezone):%b %d, %H:%M}"
+            if last else "never")  # fmt: skip
+    sb.caption(f"Last import: {when} · imports run every 15 min")
+    if sb.button("Import now", icon=":material/download:", width="stretch"):
+        with sb.status("Importing…") as box:
+            writer = connect(sources.db)
+            try:
+                summary = ingest(writer, sources, list(sources.views))
+            finally:
+                writer.close()
+            box.update(
+                label=f"{summary.hands_new} new hands · {summary.count('error')} failed",
+                state="error" if summary.count("error") else "complete",
+            )
+    failed = con.execute(
+        "SELECT path, message FROM ingested_files WHERE status = 'error' ORDER BY path"
+    ).fetchall()
+    if failed:
+        with sb.expander(f"{len(failed)} files failed to import", icon=":material/warning:"):
+            for path, message in failed:
+                st.caption(f"**{Path(path).name}**: {message}")
 
 
 # ------------------------------------------------------------ main
@@ -402,38 +583,17 @@ def main() -> None:
     st.set_page_config(page_title="replay-buffer", page_icon="♠", layout="wide")
     sources = load_sources()
     if not sources.db.exists():
-        st.error(f"No database at {sources.db}. Run `replay-buffer-ingest` first.")
-        return
+        connect(sources.db).close()  # first run: create an empty database to import into
     con = _connect(str(sources.db))
     c = _colors()
-
-    st.title("replay-buffer")
-    last = con.execute("SELECT run_at FROM ingest_log ORDER BY id DESC LIMIT 1").fetchone()
-    if last:
-        st.caption(f"Last import {pd.Timestamp(last[0]).tz_convert(sources.timezone):%b %d, %H:%M}")
-
-    f1, f2, f3, _ = st.columns([1, 1, 1, 3])
-    view = f1.selectbox("Game", ["All", "Cash", "Tournament"])
-    stakes = [r[0] for r in con.execute("SELECT DISTINCT bb FROM hands ORDER BY bb")]
-    stake = f2.selectbox(
-        "Big blind", ["All", *stakes], format_func=lambda v: v if v == "All" else _cents(v)
-    )
-    period = f3.selectbox("Period", ["All time", "Last 7 days", "Last 30 days", "Last 90 days"])
-    days = {"Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90}.get(period)
-    filters = stats.Filters(
-        view=None if view == "All" else view.lower(),
-        stake_bb=None if stake == "All" else int(stake),
-        since_ts=int(time.time()) - days * 86400 if days else None,
-    )
-    df = stats.hero_hands(con, filters, tz=sources.timezone)
+    df = sidebar(con, sources)
     if df.empty:
-        st.info("No hands match these filters.")
+        st.info("No hands match these filters. New hands appear after the next import.")
         return
-
     pages = [
-        st.Page(lambda: overview(df, c), title="Overview", default=True),
-        st.Page(lambda: hands_page(con, df, c), title="Hands", url_path="hands"),
-        st.Page(lambda: sessions_page(df), title="Sessions", url_path="sessions"),
+        st.Page(lambda: results_tab(con, df, c), title="Results", default=True),
+        st.Page(lambda: graphs_tab(df, c), title="Graphs", url_path="graphs"),
+        st.Page(lambda: hands_tab(con, df, c), title="Hands", url_path="hands"),
     ]
     st.navigation(pages, position="top").run()
 

@@ -34,6 +34,7 @@ class ActionType(IntEnum):
     CALL = 3  # sum = chips added
     CHECK = 4
     BET = 5  # sum = chips added
+    ALLIN = 7  # sum = chips added (the whole stack); a bet, raise or call by amount
     RAISE = 23  # sum = street total after the raise (raise-to)
 
     @property
@@ -43,7 +44,7 @@ class ActionType(IntEnum):
     @property
     def is_voluntary(self) -> bool:
         """Puts chips in by choice (VPIP-style)."""
-        return self in (ActionType.CALL, ActionType.BET, ActionType.RAISE)
+        return self in (ActionType.CALL, ActionType.BET, ActionType.RAISE, ActionType.ALLIN)
 
 
 @dataclass(frozen=True)

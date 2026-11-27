@@ -1,6 +1,8 @@
+from datetime import datetime
+
 import pytest
 
-from replay_buffer.model import Session, Street
+from replay_buffer.model import Action, ActionType, Hand, Seat, Session, Street
 from replay_buffer.parse import parse_string
 from replay_buffer.replay import ReplayError, replay
 from tests.conftest import ALPHARD, hand
@@ -90,3 +92,37 @@ def test_broken_semantics_raise(old: str, new: str, match: str) -> None:
     with pytest.raises(ReplayError, match=match):
         for h in session.hands:
             replay(h)
+
+
+def _allin_hand(shove: int, stack: int) -> Hand:
+    """Preflop: A posts 5, B posts 10, A raises to 60, B goes all-in adding ``shove``.
+
+    Shaped on a real hand (type 7 seen 2026-11-26): ``sum`` is the chips added.
+    """
+    seats = tuple(
+        Seat(n, i + 1, stk, i == 0, 0, 0, 0, None)
+        for i, (n, stk) in enumerate([("A", 2000), ("B", stack)])
+    )
+    acts = [
+        (1, Street.BLINDS, "A", ActionType.POST_SB, 5),
+        (2, Street.BLINDS, "B", ActionType.POST_BB, 10),
+        (3, Street.PREFLOP, "A", ActionType.RAISE, 60),
+        (4, Street.PREFLOP, "B", ActionType.ALLIN, shove),
+    ]
+    return Hand(1, datetime(2026, 1, 1), seats, tuple(Action(*a) for a in acts), None, None,
+                None, frozenset({"A", "B"}))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("shove", "kind"),
+    [(64, ActionType.RAISE), (50, ActionType.CALL), (30, ActionType.CALL)],
+)
+def test_allin_resolves_to_raise_or_call(shove: int, kind: ActionType) -> None:
+    step = replay(_allin_hand(shove, stack=10 + shove)).steps[-1]
+    assert step.kind is kind and step.is_allin
+    assert step.added == shove and step.amount_to == 10 + shove
+
+
+def test_allin_must_be_the_whole_stack() -> None:
+    with pytest.raises(ReplayError, match="all-in for 64"):
+        replay(_allin_hand(64, stack=500))

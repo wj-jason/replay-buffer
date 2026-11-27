@@ -1,7 +1,8 @@
-"""Starter queries over the database, as pandas DataFrames (needs the ``gui`` extra).
+"""Queries over the database as pandas DataFrames, for the dashboard (needs the ``gui`` extra).
 
+Stat names follow PokerTracker's: VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF%, AFq.
 bb/100 is computed per hand in that hand's own big blind, so mixed stakes add up fairly.
-Percent stats (VPIP, PFR, 3-bet, WTSD) are shares of hero hands, 0-100.
+Percentages are 0-100.
 """
 
 from __future__ import annotations
@@ -15,13 +16,23 @@ import pandas as pd
 from replay_buffer.paths import local_timezone
 
 POSITION_ORDER = ("UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN", "SB", "BB")
+STREETS = ("preflop", "flop", "turn", "river")
+LETTERS = {"fold": "F", "check": "X", "call": "C", "bet": "B", "raise": "R"}
+SERIES = ("Net won", "Showdown", "Non-showdown")
 
 
 @dataclass(frozen=True)
 class Filters:
     view: str | None = None  # cash | tournament | None for all
-    stake_bb: int | None = None  # big blind in cents
-    since_ts: int | None = None  # unix seconds
+    stakes: tuple[int, ...] = ()  # big blinds in cents; empty for all
+    since_ts: int | None = None  # unix seconds, inclusive
+    until_ts: int | None = None  # unix seconds, exclusive
+    hero: str | None = None  # screen name; None for every account
+
+
+def heroes(con: sqlite3.Connection, view: str | None = None) -> list[str]:
+    sql = "SELECT DISTINCT hero FROM sessions" + (" WHERE view = ?" if view else "")
+    return sorted(r[0] for r in con.execute(sql, (view,) if view else ()))
 
 
 def hero_hands(
@@ -29,7 +40,8 @@ def hero_hands(
 ) -> pd.DataFrame:
     """One row per hand the hero played, oldest first, with ``hand_index`` 1..n.
 
-    ``startdate`` is shown in ``tz`` (default: this machine's timezone).
+    Adds the hero's actions per street as letters (``preflop`` .. ``river``, e.g. "R C") and
+    postflop counts for AFq. ``startdate`` is shown in ``tz`` (default: this machine's).
     """
     f = f or Filters()
     where: list[str] = ["1=1"]
@@ -37,14 +49,22 @@ def hero_hands(
     if f.view:
         where.append("view = ?")
         params.append(f.view)
-    if f.stake_bb:
-        where.append("bb = ?")
-        params.append(f.stake_bb)
+    if f.stakes:
+        where.append(f"bb IN ({','.join('?' * len(f.stakes))})")
+        params.extend(f.stakes)
     if f.since_ts:
         where.append("start_ts >= ?")
         params.append(f.since_ts)
+    if f.until_ts:
+        where.append("start_ts < ?")
+        params.append(f.until_ts)
+    if f.hero:
+        where.append("sessioncode IN (SELECT sessioncode FROM sessions WHERE hero = ?)")
+        params.append(f.hero)
     df = pd.read_sql_query(
-        f"SELECT * FROM hero_hands WHERE {' AND '.join(where)} ORDER BY start_ts, gamecode",
+        "SELECT * FROM (SELECT hh.*, s.duration_s FROM hero_hands hh"
+        " JOIN sessions s ON s.sessioncode = hh.sessioncode)"
+        f" WHERE {' AND '.join(where)} ORDER BY start_ts, gamecode",
         con,
         params=params,
     )
@@ -52,87 +72,132 @@ def hero_hands(
     df["startdate"] = pd.to_datetime(df["startdate"], utc=True).dt.tz_convert(
         tz or local_timezone()
     )
+    counts = ["post_agg", "post_call", "post_fold"]
+    df = df.merge(_hero_lines(con), on="gamecode", how="left")
+    df[list(STREETS)] = df[list(STREETS)].fillna("")
+    df[counts] = df[counts].fillna(0).astype(int)
     return df
 
 
-def summary(df: pd.DataFrame) -> dict[str, float]:
+def _hero_lines(con: sqlite3.Connection) -> pd.DataFrame:
+    """Per hand: the hero's actions on each street as letters, plus postflop action counts."""
+    acts = pd.read_sql_query(
+        "SELECT a.gamecode, a.street, a.type_name FROM actions a"
+        " JOIN hands h USING (gamecode) JOIN sessions s ON s.sessioncode = h.sessioncode"
+        " WHERE a.player = s.hero AND a.type_name IN ('fold','check','call','bet','raise')"
+        " ORDER BY a.gamecode, a.action_no",
+        con,
+    )
+    cols = ["gamecode", *STREETS, "post_agg", "post_call", "post_fold"]
+    if acts.empty:
+        return pd.DataFrame(columns=cols)
+    acts["street"] = acts["street"].replace("blinds", "preflop")
+    acts["letter"] = acts["type_name"].map(LETTERS)
+    lines = (
+        acts.groupby(["gamecode", "street"])["letter"]
+        .agg(" ".join)
+        .unstack()
+        .reindex(columns=list(STREETS))
+    )
+    post = acts[acts["street"] != "preflop"]
+    counts = pd.DataFrame(
+        {
+            "post_agg": post["type_name"].isin(["bet", "raise"]).groupby(post["gamecode"]).sum(),
+            "post_call": (post["type_name"] == "call").groupby(post["gamecode"]).sum(),
+            "post_fold": (post["type_name"] == "fold").groupby(post["gamecode"]).sum(),
+        }
+    )
+    return lines.join(counts).reset_index()[cols]
+
+
+# ------------------------------------------------------------ stat grids
+
+
+def stat_row(df: pd.DataFrame) -> dict[str, float]:
+    """PokerTracker-style stats over a set of hero hands."""
     n = len(df)
-    if n == 0:
-        return {"hands": 0, "net": 0.0, "bb100": 0.0, "vpip": 0.0, "pfr": 0.0, "three_bet": 0.0,
-                "wtsd": 0.0, "sessions": 0}  # fmt: skip
-    saw_flop = df["saw_flop"].sum()
+    saw_flop = int(df["saw_flop"].sum()) if n else 0
+    showdowns = int(df["went_to_showdown"].sum()) if n else 0
+    won = df["win"] > 0 if n else pd.Series(dtype=bool)
+    post = int(df["post_agg"].sum() + df["post_call"].sum() + df["post_fold"].sum()) if n else 0
     return {
         "hands": n,
-        "net": df["net"].sum() / 100,
-        "bb100": df["net_bb"].sum() / n * 100,
-        "vpip": df["vpip"].mean() * 100,
-        "pfr": df["pfr"].mean() * 100,
-        "three_bet": df["three_bet"].mean() * 100,
-        # went to showdown, as a share of hands that saw the flop
-        "wtsd": (df["went_to_showdown"].sum() / saw_flop * 100) if saw_flop else 0.0,
-        "sessions": df["sessioncode"].nunique(),
+        "net": df["net"].sum() / 100 if n else 0.0,
+        "bb100": df["net_bb"].sum() / n * 100 if n else 0.0,
+        "vpip": df["vpip"].mean() * 100 if n else 0.0,
+        "pfr": df["pfr"].mean() * 100 if n else 0.0,
+        "three_bet": df["three_bet"].mean() * 100 if n else 0.0,
+        # went to showdown, of hands that saw the flop
+        "wtsd": showdowns / saw_flop * 100 if saw_flop else 0.0,
+        # won money at showdown, of showdowns
+        "wsd": (won & (df["went_to_showdown"] == 1)).sum() / showdowns * 100 if showdowns else 0.0,
+        # won money when saw the flop, of hands that saw the flop
+        "wwsf": (won & (df["saw_flop"] == 1)).sum() / saw_flop * 100 if saw_flop else 0.0,
+        # postflop aggression frequency: bets+raises / (bets+raises+calls+folds)
+        "afq": df["post_agg"].sum() / post * 100 if post else 0.0,
     }
 
 
-def _group(df: pd.DataFrame, key: str) -> pd.DataFrame:
-    g = df.groupby(key, sort=False)
-    out = pd.DataFrame(
-        {
-            "hands": g.size(),
-            "net": g["net"].sum() / 100,
-            "bb100": g["net_bb"].sum() / g.size() * 100,
-            "vpip": g["vpip"].mean() * 100,
-            "pfr": g["pfr"].mean() * 100,
-        }
-    )
-    return out.reset_index()
+def summary(df: pd.DataFrame) -> dict[str, float]:
+    return stat_row(df) | {"sessions": df["sessioncode"].nunique() if len(df) else 0}
+
+
+def stat_table(df: pd.DataFrame, key: str) -> pd.DataFrame:
+    """One stat row per value of ``key``, in first-seen order."""
+    rows = [{key: k, **stat_row(g)} for k, g in df.groupby(key, sort=False)]
+    return pd.DataFrame(rows, columns=[key, *stat_row(df.iloc[:0])])
 
 
 def by_position(df: pd.DataFrame) -> pd.DataFrame:
-    out = _group(df, "position")
+    out = stat_table(df, "position")
     rank = {p: i for i, p in enumerate(POSITION_ORDER)}
     return out.sort_values("position", key=lambda s: s.map(rank)).reset_index(drop=True)
 
 
 def by_stake(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.assign(stake=df["sb"].map(_dollars) + "/" + df["bb"].map(_dollars))
-    return _group(df, "stake")
+    df = df.assign(stake=df["sb"].map(dollars) + "/" + df["bb"].map(dollars))
+    return stat_table(df.sort_values("bb", kind="stable"), "stake")
+
+
+def by_date(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.assign(date=df["startdate"].dt.strftime("%Y-%m-%d"))
+    out = stat_table(df, "date")
+    return out.sort_values("date", ascending=False).reset_index(drop=True)
 
 
 def by_session(df: pd.DataFrame) -> pd.DataFrame:
     g = df.groupby("sessioncode", sort=False)
-    out = pd.DataFrame(
+    info = pd.DataFrame(
         {
             "started": g["startdate"].min(),
-            "table": g["tablename"].first(),
-            "stake": g["bb"].first().map(_dollars),
-            "hands": g.size(),
-            "net": g["net"].sum() / 100,
-            "bb100": g["net_bb"].sum() / g.size() * 100,
+            "minutes": g["duration_s"].first() / 60,
+            "table": g["tablename"].first().str.split(",").str[0],
+            "stake": g["sb"].first().map(dollars) + "/" + g["bb"].first().map(dollars),
         }
-    )
-    return out.reset_index().sort_values("started", ascending=False).reset_index(drop=True)
+    ).reset_index()
+    out = info.merge(stat_table(df, "sessioncode"), on="sessioncode")
+    return out.sort_values("started", ascending=False).reset_index(drop=True)
 
 
-def cumulative(df: pd.DataFrame) -> pd.DataFrame:
-    """Long format for a line chart: hand_index, series, dollars.
+def cumulative(df: pd.DataFrame, unit: str = "$") -> pd.DataFrame:
+    """Long format for the winnings graph: hand_index, series, value (dollars or big blinds).
 
-    Series: "All hands", "Showdown", "Non-showdown". The last two add up to the first.
-    Starts with a zero row at hand 0 so every line begins at $0.
+    Series: "Net won", "Showdown", "Non-showdown"; the last two add up to the first.
+    Starts with a zero row at hand 0 so every line begins at 0.
     """
+    amount = df["net"] / 100 if unit == "$" else df["net_bb"]
     sd = df["went_to_showdown"] == 1
     wide = pd.DataFrame(
         {
             "hand_index": df["hand_index"],
-            "All hands": df["net"].cumsum() / 100,
-            "Showdown": df["net"].where(sd, 0).cumsum() / 100,
-            "Non-showdown": df["net"].where(~sd, 0).cumsum() / 100,
+            "Net won": amount.cumsum(),
+            "Showdown": amount.where(sd, 0).cumsum(),
+            "Non-showdown": amount.where(~sd, 0).cumsum(),
         }
     )
-    start = pd.DataFrame({"hand_index": [0], "All hands": [0.0], "Showdown": [0.0],
-                          "Non-showdown": [0.0]})  # fmt: skip
+    start = pd.DataFrame({"hand_index": [0]} | {s: [0.0] for s in SERIES})
     wide = pd.concat([start, wide], ignore_index=True)
-    return wide.melt("hand_index", var_name="series", value_name="dollars")
+    return wide.melt("hand_index", var_name="series", value_name="value")
 
 
 # ------------------------------------------------------------ one hand
@@ -170,5 +235,5 @@ def hand_row(con: sqlite3.Connection, gamecode: int) -> dict[str, Any]:
     return dict(zip(cols, row, strict=True)) if row else {}
 
 
-def _dollars(cents: int) -> str:
+def dollars(cents: int) -> str:
     return f"${cents / 100:.2f}"

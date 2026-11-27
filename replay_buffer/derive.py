@@ -83,7 +83,7 @@ def derive(hand: Hand, rp: Replay) -> dict[str, PlayerFacts]:
             saw_flop=flop_seen and seat.name not in folded_preflop,
             went_to_showdown=rp.showdown and seat.name not in rp.folded,
             vpip=any(s.action.type.is_voluntary for s in pre),
-            pfr=any(s.action.type is ActionType.RAISE for s in pre),
-            three_bet=any(s.action.type is ActionType.RAISE and s.raises_before == 1 for s in pre),
+            pfr=any(s.kind is ActionType.RAISE for s in pre),
+            three_bet=any(s.kind is ActionType.RAISE and s.raises_before == 1 for s in pre),
         )
     return out

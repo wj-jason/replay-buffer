@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS actions (
     player          TEXT NOT NULL,
     type_code       INTEGER NOT NULL,
     type_name       TEXT NOT NULL,          -- fold | post_sb | post_bb | call | check | bet | raise
+                                            -- (an all-in, type_code 7, is named for what it amounted to)
     amount          INTEGER NOT NULL,       -- chips added by this action
     amount_to       INTEGER NOT NULL,       -- player's street total afterwards
     facing          INTEGER NOT NULL,       -- highest street total before this action
@@ -234,7 +235,7 @@ def write_session(con: sqlite3.Connection, result: SessionResult, view: str, pat
             [
                 (
                     h.gamecode, st.action.no, st.action.street.name.lower(), st.action.player,
-                    int(st.action.type), st.action.type.name.lower(), st.added, st.amount_to,
+                    int(st.action.type), st.kind.name.lower(), st.added, st.amount_to,
                     st.facing, int(st.is_allin),
                 )
                 for st in rp.steps

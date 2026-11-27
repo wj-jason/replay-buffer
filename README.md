@@ -1,84 +1,52 @@
 # replay-buffer
 
-Parses PokerStars on FanDuel (iPoker XML) hand histories into a SQLite database, for reviewing your own hands. It's for review only: no HUD, nothing runs while you play.
+A local dashboard for reviewing your own PokerStars on FanDuel hands. It reads the hand histories the client saves, keeps them in a SQLite database on your PC, and shows results, graphs and a hand replayer in the browser. It's for review only: no HUD, and nothing appears on the tables.
 
-## Setup
+## Install
 
 ```bash
 conda env create -f environment.yml
 conda activate replay-buffer
 uv pip install -e ".[gui,dev]"
-pre-commit install
 ```
 
-## Use
+Then, from WSL, register the two Windows scheduled tasks: one imports new hands every 15 minutes, the other starts the dashboard when you log in.
 
 ```bash
-replay-buffer-check                    # parse and check every cash session file
-replay-buffer-check --view tournament  # tournaments folder
-replay-buffer-check path/to/*.xml -v   # specific files, one line per hero hand
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1
+powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Gui
 ```
 
-```bash
-replay-buffer-ingest                   # load new/changed files from all views
-replay-buffer-ingest --view cash --force
-replay-buffer-config                   # show what was detected
-```
+Open **http://localhost:8501** and bookmark it. To start the dashboard by hand instead, run `replay-buffer-gui`.
 
-## Configuration
+## Using the dashboard
 
-Nothing personal is hard-coded. At run time it finds:
+The layout follows PokerTracker's View Stats. The **sidebar** filters apply to every tab: game (cash or tournament), player, stakes, date, position, showdown and result. **Import now** loads new hands straight away instead of waiting for the next 15-minute import, and any file that fails to import is listed under it.
 
-- **Accounts:** every `<screen name>\History\Data` folder under `%LOCALAPPDATA%\PokerStars on FanDuel CA\data\`. From WSL it looks under `/mnt/c/Users/*/AppData/Local/...`. Each file names its own hero.
-- **Timezone:** the machine's local timezone. Hand-history times are local.
-- **Database:** `~/.local/share/replay-buffer/hands.sqlite`, or `%LOCALAPPDATA%\replay-buffer\` on Windows.
+- **Results:** a stat grid grouped by stakes, position, session or date, with a total row. The columns are Hands, Won $, bb/100, VPIP, PFR, 3Bet, WTSD%, W$SD%, W$WSF% and AFq (hover a header for its definition). Pick a row to list its hands, then pick a hand to replay it.
+- **Graphs:** winnings over hands in dollars or big blinds. Net won is green, showdown winnings blue and non-showdown winnings red. Below that is bb/100 by position.
+- **Hands:** every hand, newest first, with your actions on each street (F fold, X check, C call, B bet, R raise). Pick one to step through it. To link straight to a hand, use `/hands?hand=<gamecode>`.
 
-`configs/sources.toml` holds the shipped defaults: the client folder name and the view subfolders. To override anything, create a user config at the path `replay-buffer-config` prints (`~/.config/replay-buffer/config.toml`), or set `$REPLAY_BUFFER_CONFIG`, or pass `--config`:
+## Settings
+
+Nothing needs configuring: it finds your accounts under `%LOCALAPPDATA%\PokerStars on FanDuel CA\data\<screen name>\History\Data`, uses your PC's timezone, and keeps the database and logs in `~/.local/share/replay-buffer/`. `replay-buffer-config` shows what it found. To override anything, create `~/.config/replay-buffer/config.toml`:
 
 ```toml
-screen_names = ["myname"]          # only these accounts
-history_roots = ["/path/to/History/Data"]
+screen_names = ["myname"]                  # only these accounts
+history_roots = ["/path/to/History/Data"]  # skip detection
 timezone = "America/Toronto"
 db = "~/poker/hands.sqlite"
 ```
 
-## Dashboard
+To remove the scheduled tasks, run `schedule.ps1 -Remove` and `schedule.ps1 -Gui -Remove`.
 
-```bash
-replay-buffer-gui   # http://localhost:8501
-```
+## Development
 
-A local Streamlit app that only reads the database. It has three pages:
+Checks: `pytest`, `ruff check .`, `ruff format --check .`, `mypy` (run `pre-commit install` once).
 
-- **Overview** (`/`): headline stats, winnings over time (all hands, showdown, non-showdown), and results by position and by stake.
-- **Hands** (`/hands`): a hand list you can filter. Click a row to replay that hand: step through the actions and watch the board, pot and stacks change. To link straight to a hand, use `/hands?hand=<gamecode>`.
-- **Sessions** (`/sessions`): results for each table session.
+- `parse.py`: XML to the `model.py` dataclasses. Amounts are in cents. An unknown tag or action code is an error, so format changes get noticed.
+- `replay.py`, `derive.py`, `validate.py`: replay the actions (chips added, all-ins, the uncalled bet that comes back), work out positions and stats, and check that everything adds up.
+- `db.py`, `ingest.py`: the schema, and an import that only reads changed files and writes nothing from a file that fails.
+- `stats.py`, `app.py`: the queries and the Streamlit dashboard.
 
-## Schedule (Windows)
-
-`scripts/schedule.ps1` registers two Task Scheduler jobs that run in WSL with no console window:
-
-- **"replay-buffer ingest"** runs `scripts/ingest.sh` every 15 minutes. Output goes to `ingest.log` next to the database, and each run is also recorded in the `ingest_log` table.
-- **"replay-buffer dashboard"** (`-Gui`) runs `scripts/gui.sh` at logon and keeps the dashboard up at http://localhost:8501 until you log off. Output goes to `gui.log`. Refresh the page to see hands from the latest import.
-
-The script works out which WSL distro and path it lives in. Both shell scripts find the console commands by themselves: `$REPLAY_BUFFER_BIN` (a folder), then `PATH`, then a conda env named `replay-buffer`, then `.venv`.
-
-```bash
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1               # ingest: register / update
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Remove       # ingest: remove
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Gui          # dashboard: register / update
-powershell.exe -ExecutionPolicy Bypass -File scripts/schedule.ps1 -Gui -Remove  # dashboard: remove
-```
-
-## Database
-
-`replay_buffer/db.py` has the full schema. Tables: `sessions`, `hands`, `hand_players`, `actions`, plus `ingested_files` and `ingest_log`. Views: `hero_hands` (one row per hand you played, with `net` and `net_bb`) and `showdowns` (opponents' shown cards). Amounts are in cents. `net = win − bet + uncalled`, because the file's `win` leaves out a returned uncalled bet.
-
-## Layout
-
-- `replay_buffer/parse.py`: XML → `model.py` dataclasses. Amounts are in cents, cards look like `As`. Anything the parser doesn't recognise is an error.
-- `replay_buffer/replay.py`: walks the actions to get chips added, street totals, all-ins and the uncalled bet that was returned.
-- `replay_buffer/derive.py`: positions, net, showdown, VPIP/PFR/3-bet.
-- `replay_buffer/validate.py`: consistency checks (pot totals, stack continuity, session totals).
-- `replay_buffer/stats.py`, `replay_buffer/app.py`: queries as DataFrames, and the Streamlit dashboard.
-- `replay_buffer/db.py`, `replay_buffer/ingest.py`: schema, plus a loader that reads only changed files and can be re-run safely. One transaction per file; a file that fails is logged and nothing from it is written.
+The CLI commands `replay-buffer-ingest` and `replay-buffer-check` are what the scheduled task runs; they're also useful for debugging.

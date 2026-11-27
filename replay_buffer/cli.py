@@ -130,7 +130,7 @@ def gui_main(argv: list[str] | None = None) -> None:
     import subprocess
 
     app = Path(__file__).resolve().parent / "app.py"
-    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true", "--server.port", "8501",
            "--browser.gatherUsageStats", "false", "--server.address", "localhost", "--client.toolbarMode", "minimal",
            "--theme.light.primaryColor", "#2a78d6", "--theme.dark.primaryColor", "#3987e5",
            *(argv if argv is not None else sys.argv[1:])]  # fmt: skip

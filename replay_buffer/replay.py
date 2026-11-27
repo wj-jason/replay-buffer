@@ -4,6 +4,9 @@ Semantics (checked on the sample files; see the vault plan):
 
 - posts (type 1/2), calls (3) and bets (5): ``sum`` is the chips added
 - raises (23): ``sum`` is the player's street total after the raise
+- all-ins (7): ``sum`` is the chips added, which must be the whole stack. The step's
+  ``kind`` says what it amounted to: a bet (nothing to call), a raise (more than the bet
+  faced) or a call (the bet or less)
 - blind posts count toward the preflop street total
 - the returned uncalled bet is not in the file. The top contributor gets back
   the excess over the second-highest contributor.
@@ -27,6 +30,7 @@ class ReplayError(ValueError):
 @dataclass(frozen=True)
 class Step:
     action: Action
+    kind: ActionType  # what the action amounts to: as in the file, except ALLIN is resolved
     added: int  # chips this action put in
     amount_to: int  # player's street total after this action
     facing: int  # highest street total before this action
@@ -108,13 +112,21 @@ def _replay(hand: Hand) -> Replay:
         if added > stack[who]:
             raise ReplayError(f"action {a.no}: {who} adds {added} with {stack[who]} behind")
 
+        if a.type is ActionType.ALLIN and added != stack[who]:
+            raise ReplayError(f"action {a.no}: {who} all-in for {added} with {stack[who]}")
         stack[who] -= added
         contributed[who] += added
         street_total[who] += added
         street_pot[street] += added
         went_allin = added > 0 and stack[who] == 0
+        kind = a.type
+        if kind is ActionType.ALLIN:
+            if street_total[who] <= facing:
+                kind = ActionType.CALL
+            else:
+                kind = ActionType.BET if facing == 0 else ActionType.RAISE
 
-        if a.type is ActionType.CALL and street_total[who] != facing and not went_allin:
+        if kind is ActionType.CALL and street_total[who] != facing and not went_allin:
             raise ReplayError(
                 f"action {a.no}: {who} calls to {street_total[who]}, but the bet is {facing}"
             )
@@ -124,6 +136,7 @@ def _replay(hand: Hand) -> Replay:
         steps.append(
             Step(
                 action=a,
+                kind=kind,
                 added=added,
                 amount_to=street_total[who],
                 facing=facing,
@@ -131,7 +144,7 @@ def _replay(hand: Hand) -> Replay:
                 is_allin=went_allin,
             )
         )
-        if a.type in (ActionType.RAISE, ActionType.BET):
+        if kind in (ActionType.RAISE, ActionType.BET):
             raises += 1
         if a.type is ActionType.FOLD:
             folded.add(who)

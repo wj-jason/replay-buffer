@@ -37,7 +37,7 @@ def test_summary(con: sqlite3.Connection) -> None:
 
 
 def test_summary_empty(con: sqlite3.Connection) -> None:
-    assert stats.summary(stats.hero_hands(con, stats.Filters(stake_bb=999)))["hands"] == 0
+    assert stats.summary(stats.hero_hands(con, stats.Filters(stakes=(999,))))["hands"] == 0
 
 
 def test_by_position_order_and_totals(con: sqlite3.Connection) -> None:
@@ -49,10 +49,12 @@ def test_by_position_order_and_totals(con: sqlite3.Connection) -> None:
 
 def test_cumulative_series_add_up(con: sqlite3.Connection) -> None:
     cum = stats.cumulative(stats.hero_hands(con))
-    wide = cum.pivot(index="hand_index", columns="series", values="dollars")
+    wide = cum.pivot(index="hand_index", columns="series", values="value")
     assert wide.index[0] == 0 and (wide.iloc[0] == 0).all()
-    assert (wide["Showdown"] + wide["Non-showdown"] - wide["All hands"]).abs().max() < 1e-9
-    assert wide["All hands"].iloc[-1] == pytest.approx(-5.70)
+    assert (wide["Showdown"] + wide["Non-showdown"] - wide["Net won"]).abs().max() < 1e-9
+    assert wide["Net won"].iloc[-1] == pytest.approx(-5.70)
+    in_bb = stats.cumulative(stats.hero_hands(con), unit="bb")
+    assert in_bb[in_bb["series"] == "Net won"]["value"].iloc[-1] == pytest.approx(-57.0)
 
 
 def test_by_session(con: sqlite3.Connection) -> None:
@@ -68,3 +70,36 @@ def test_hand_actions_pot(con: sqlite3.Connection) -> None:
     assert acts["pot_after"].iloc[-1] == 1018
     players = stats.hand_players(con, 2522772639)
     assert players.loc[players["is_hero"] == 1, "net"].item() == -484
+
+
+def test_hero_action_letters(con: sqlite3.Connection) -> None:
+    df = stats.hero_hands(con).set_index("gamecode")
+    assert all(set(v) <= set("FXCBR ") for st in stats.STREETS for v in df[st])
+    assert (df["preflop"] != "").all()  # hero acts preflop in every hand dealt
+    assert df.loc[2522772639, ["preflop", "flop", "river"]].tolist() == [
+        "R C",
+        "R C",
+        "",
+    ]  # all-in on the flop
+
+
+def test_stat_row_extras(con: sqlite3.Connection) -> None:
+    df = stats.hero_hands(con)
+    s = stats.stat_row(df)
+    for k in ("wtsd", "wsd", "wwsf", "afq"):
+        assert 0 <= s[k] <= 100
+    sd = df[df["went_to_showdown"] == 1]
+    assert s["wsd"] == pytest.approx((sd["win"] > 0).mean() * 100 if len(sd) else 0)
+
+
+def test_heroes_and_filters(con: sqlite3.Connection) -> None:
+    assert stats.heroes(con) == ["offpolicy"]
+    assert len(stats.hero_hands(con, stats.Filters(hero="nobody"))) == 0
+    assert len(stats.hero_hands(con, stats.Filters(stakes=(10, 2)))) == 6
+
+
+def test_groupings_add_up(con: sqlite3.Connection) -> None:
+    df = stats.hero_hands(con)
+    for table in (stats.by_stake(df), stats.by_date(df), stats.by_session(df)):
+        assert table["hands"].sum() == 6
+        assert table["net"].sum() == pytest.approx(-5.70)
