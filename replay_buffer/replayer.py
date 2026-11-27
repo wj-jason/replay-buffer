@@ -166,8 +166,8 @@ _TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink);background:transparent;
   user-select:none;outline:none}
-.wrap{display:flex;flex-direction:column;gap:10px}
-.table{position:relative;width:100%;height:410px}
+.wrap{display:flex;flex-direction:column;gap:10px;max-width:960px;margin:0 auto}
+.table{position:relative;width:100%;max-width:820px;margin:0 auto;height:410px}
 .felt{position:absolute;left:9%;right:9%;top:17%;bottom:13%;border-radius:999px;background:radial-gradient(
   ellipse at center,color-mix(in srgb,var(--felt) 88%,#fff) 0%,var(--felt) 70%);border:10px solid var(--rail);
   box-shadow:inset 0 0 30px rgba(0,0,0,.35)}
@@ -208,7 +208,7 @@ body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;color:var(--ink
 .unit button:first-child{border-radius:7px 0 0 7px}.unit button:last-child{border-radius:0 7px 7px 0}
 .unit button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .bar{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
-.street{flex:0 0 auto;border:1px solid var(--border);border-radius:9px;padding:6px;min-width:150px}
+.street{flex:1 1 0;border:1px solid var(--border);border-radius:9px;padding:6px;min-width:150px}
 .street h4{margin:0 0 6px 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
   display:flex;align-items:center;gap:6px;font-weight:700}
 .street h4 .card{width:20px;height:28px;border-radius:3px}.street h4 .card .r{font-size:11px}
